@@ -246,6 +246,7 @@ jobs:
           ./scripts/davinci.sh unpack "$GITHUB_WORKSPACE/work/iPhone12,1_27.2_24B119_Restore.ipsw"
           ./scripts/davinci.sh build
           ./scripts/davinci.sh system
+          ls -lh "$IOS/flashboot.apfs" "$IOS/system27-full.apfs"
           df -h /
 
       - name: Upload kernel build log
@@ -287,7 +288,7 @@ jobs:
             echo '```text'
             echo "--- full-build.log (tail) ---"
             tail -25 "$GITHUB_WORKSPACE/full-build.log" 2>/dev/null
-            for f in "$GITHUB_WORKSPACE"/work/hakios-xnu-kernel-davinci/ios27/obj/mk-mesa.log \
+            for f in "$GITHUB_WORKSPACE"/work/ios27/obj/mk-mesa.log \
                      "$GITHUB_WORKSPACE"/work/xnu-12377-hakios-deps/build/mesa/meson-setup-*.log \
                      "$GITHUB_WORKSPACE"/work/xnu-12377-hakios-deps/build/mesa/ninja-*.log; do
               [ -f "$f" ] || continue
@@ -313,8 +314,8 @@ jobs:
         with:
           name: davinci-system27-${{ github.run_number }}
           path: |
-            work/hakios-xnu-kernel-davinci/ios27/flashboot.apfs
-            work/hakios-xnu-kernel-davinci/ios27/system27-full.apfs
+            work/ios27/flashboot.apfs
+            work/ios27/system27-full.apfs
           retention-days: 3
           if-no-files-found: error
 
