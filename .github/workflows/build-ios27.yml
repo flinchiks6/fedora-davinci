@@ -201,6 +201,23 @@ jobs:
           export PATH="$HOME/.local/bin:$PATH"
           ipsw version || true
 
+      - name: Install ldid
+        if: inputs.mode == 'full'
+        shell: bash
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          if ! command -v ldid >/dev/null 2>&1; then
+            URL=$(curl -fsSL https://api.github.com/repos/ProcursusTeam/ldid/releases/latest \
+              | grep -o '"browser_download_url": *"[^"]*"' \
+              | sed 's/.*: *"//;s/"$//' \
+              | grep '/ldid_linux_x86_64$' | head -n 1)
+            [ -n "$URL" ] || { echo "::error title=ldid::no ldid_linux_x86_64 asset in latest ProcursusTeam/ldid release"; exit 1; }
+            mkdir -p "$HOME/.local/bin"
+            curl -fsSL "$URL" -o "$HOME/.local/bin/ldid"
+            chmod +x "$HOME/.local/bin/ldid"
+          fi
+          echo "ldid: $(command -v ldid)"
+
       - name: Download iOS 27.2 IPSW and build full image
         if: inputs.mode == 'full'
         shell: bash
