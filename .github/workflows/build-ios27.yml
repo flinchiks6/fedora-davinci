@@ -184,6 +184,8 @@ jobs:
           set -e
           if [ "$rc" -ne 0 ]; then
             { grep -inE "error:|fatal:|die|no such|not found|command not found|[Nn]o space|error writing|cannot|failed|missing" "$GITHUB_WORKSPACE/kernel-build.log" | head -25; echo "---TAIL---"; tail -25 "$GITHUB_WORKSPACE/kernel-build.log"; } > "$GITHUB_WORKSPACE/kernel-errors.txt" || true
+            EHDR="$GITHUB_WORKSPACE/work/xnu-12377-hakios-deps/exporthdrs.log"
+            if [ -f "$EHDR" ]; then echo "---EXPORTHDRS---" >> "$GITHUB_WORKSPACE/kernel-errors.txt"; tail -30 "$EHDR" >> "$GITHUB_WORKSPACE/kernel-errors.txt"; fi
             while IFS= read -r line; do echo "::error title=kernel build::${line:0:900}"; done < "$GITHUB_WORKSPACE/kernel-errors.txt"
             { echo "## Kernel build log (tail)"; df -h /; echo '```'; tail -80 "$GITHUB_WORKSPACE/kernel-build.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             exit "$rc"
@@ -253,6 +255,7 @@ jobs:
           path: |
             kernel-build.log
             kernel-errors.txt
+            work/xnu-12377-hakios-deps/exporthdrs.log
           retention-days: 3
           if-no-files-found: ignore
 
