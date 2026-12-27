@@ -164,12 +164,13 @@ elif [ "$DRY_RUN" = "1" ]; then
 else
 	TMPD=$(mktemp -d)
 	URL=$(curl -fsSL https://api.github.com/repos/blacktop/ipsw/releases/latest \
-		| grep -o '"browser_download_url": *"[^"]*linux_x86_64[^"]*\.tar\.gz"' \
-		| head -n 1 | sed 's/.*: *"//;s/"$//' || true)
+		| grep -o '"browser_download_url": *"[^"]*"' \
+		| sed 's/.*: *"//;s/"$//' \
+		| grep -E '/ipsw_[^/]*linux_x86_64[^/]*\.tar\.gz$' | head -n 1 || true)
 	if [ -n "${URL:-}" ]; then
 		curl -fsSL "$URL" -o "$TMPD/ipsw.tar.gz"
 		tar -xzf "$TMPD/ipsw.tar.gz" -C "$TMPD"
-		BIN=$(find "$TMPD" -maxdepth 2 -type f -name ipsw | head -n 1)
+		BIN=$(find "$TMPD" -type f -name ipsw | head -n 1)
 		mkdir -p "$HOME/.local/bin"
 		install -m 0755 "$BIN" "$HOME/.local/bin/ipsw"
 		echo "ipsw установлен в ~/.local/bin"
