@@ -191,17 +191,28 @@ jobs:
       - name: Install ipsw tool
         if: inputs.mode == 'full'
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p "$HOME/.local/bin"
           if ! command -v ipsw >/dev/null 2>&1; then
-            URL=$(curl -fsSL https://api.github.com/repos/blacktop/ipsw/releases/latest \
-              | grep -o '"browser_download_url": *"[^"]*"' \
-              | sed 's/.*: *"//;s/"$//' \
-              | grep -E '/ipsw_[^/]*linux_x86_64[^/]*\.tar\.gz$' | head -n 1)
-            [ -n "$URL" ] || { echo "::error title=ipsw tool::no linux x86_64 tarball found in latest blacktop/ipsw release"; exit 1; }
-            echo "ipsw asset: $URL"
             tmp=$(mktemp -d)
-            curl -fsSL "$URL" -o "$tmp/ipsw.tar.gz"
+            ok=0
+            # tag via the releases/latest redirect (avoids the unauthenticated API rate limit
+            # on shared runner IPs); the asset name is predictable: ipsw_<version>_linux_x86_64.tar.gz
+            tag=$(curl -fsSI -o /dev/null -w '%{url_effective}' https://github.com/blacktop/ipsw/releases/latest 2>/dev/null | sed 's|.*/||' || true)
+            if [ -n "$tag" ]; then
+              u="https://github.com/blacktop/ipsw/releases/download/$tag/ipsw_${tag#v}_linux_x86_64.tar.gz"
+              echo "ipsw asset (constructed): $u"
+              curl -fsSL --retry 3 "$u" -o "$tmp/ipsw.tar.gz" && ok=1 || rm -f "$tmp/ipsw.tar.gz"
+            fi
+            if [ "$ok" != 1 ]; then
+              echo "constructed URL failed, falling back to API lookup"
+              url2=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/blacktop/ipsw/releases/latest 2>/dev/null | grep -o '"browser_download_url": *"[^"]*"' | sed 's/.*: *"//;s/"$//' | grep -E '/ipsw_[^/]*linux_x86_64[^/]*\.tar\.gz$' | head -n 1 || true)
+              [ -n "$url2" ] || { echo "::error title=ipsw tool::could not resolve ipsw download URL (tag='$tag')"; exit 1; }
+              echo "ipsw asset (api): $url2"
+              curl -fsSL --retry 3 "$url2" -o "$tmp/ipsw.tar.gz"
+            fi
             tar -xzf "$tmp/ipsw.tar.gz" -C "$tmp"
             bin=$(find "$tmp" -type f -name ipsw | head -n 1)
             [ -n "$bin" ] || { echo "::error title=ipsw tool::ipsw binary not found in tarball"; tar -tzf "$tmp/ipsw.tar.gz" | head -20; exit 1; }
@@ -213,16 +224,26 @@ jobs:
       - name: Install ldid
         if: inputs.mode == 'full'
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           export PATH="$HOME/.local/bin:$PATH"
           if ! command -v ldid >/dev/null 2>&1; then
-            URL=$(curl -fsSL https://api.github.com/repos/ProcursusTeam/ldid/releases/latest \
-              | grep -o '"browser_download_url": *"[^"]*"' \
-              | sed 's/.*: *"//;s/"$//' \
-              | grep '/ldid_linux_x86_64$' | head -n 1)
-            [ -n "$URL" ] || { echo "::error title=ldid::no ldid_linux_x86_64 asset in latest ProcursusTeam/ldid release"; exit 1; }
             mkdir -p "$HOME/.local/bin"
-            curl -fsSL "$URL" -o "$HOME/.local/bin/ldid"
+            ok=0
+            tag=$(curl -fsSI -o /dev/null -w '%{url_effective}' https://github.com/ProcursusTeam/ldid/releases/latest 2>/dev/null | sed 's|.*/||' || true)
+            if [ -n "$tag" ]; then
+              u="https://github.com/ProcursusTeam/ldid/releases/download/$tag/ldid_linux_x86_64"
+              echo "ldid asset (constructed): $u"
+              curl -fsSL --retry 3 "$u" -o "$HOME/.local/bin/ldid" && ok=1 || rm -f "$HOME/.local/bin/ldid"
+            fi
+            if [ "$ok" != 1 ]; then
+              echo "constructed URL failed, falling back to API lookup"
+              url2=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" https://api.github.com/repos/ProcursusTeam/ldid/releases/latest 2>/dev/null | grep -o '"browser_download_url": *"[^"]*"' | sed 's/.*: *"//;s/"$//' | grep '/ldid_linux_x86_64$' | head -n 1 || true)
+              [ -n "$url2" ] || { echo "::error title=ldid::could not resolve ldid download URL (tag='$tag')"; exit 1; }
+              echo "ldid asset (api): $url2"
+              curl -fsSL --retry 3 "$url2" -o "$HOME/.local/bin/ldid"
+            fi
             chmod +x "$HOME/.local/bin/ldid"
           fi
           echo "ldid: $(command -v ldid)"
