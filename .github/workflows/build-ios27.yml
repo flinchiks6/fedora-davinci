@@ -113,7 +113,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
             git curl python3 perl xz-utils flex bison m4 autoconf automake gawk \
-            clang-20 lld-20 llvm-20 clang lld build-essential libncurses-dev make cmake unzip p7zip-full \
+            clang-20 lld-20 llvm-20 clang lld build-essential libncurses-dev uuid-dev make cmake unzip p7zip-full \
             openssl libssl-dev zlib1g-dev file meson ninja-build pkg-config
           sudo apt-get clean
           clang --version | head -1
