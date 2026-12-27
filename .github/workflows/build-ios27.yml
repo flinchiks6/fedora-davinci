@@ -101,7 +101,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
             git curl python3 perl xz-utils flex bison m4 autoconf automake gawk \
-            clang-20 lld-20 llvm-20 clang lld make unzip p7zip-full \
+            clang-20 lld-20 llvm-20 clang lld gcc make cmake unzip p7zip-full \
             openssl libssl-dev zlib1g-dev file meson ninja-build pkg-config
           clang --version | head -1
           [ -d /usr/lib/llvm-20/bin ] || echo "::warning::/usr/lib/llvm-20/bin not found, scripts will fall back to clang from PATH"
@@ -134,7 +134,7 @@ jobs:
       - name: Install theos and iPhoneOS16.5.sdk
         shell: bash
         env:
-          THEOS_DIR: ${{ github.workspace }}/theos
+          THEOS_DIR: /home/runner/theos
         run: |
           if [ ! -d "$THEOS_DIR/sdks/iPhoneOS16.5.sdk" ]; then
             git clone --depth 1 --recursive https://github.com/theos/theos "$THEOS_DIR"
@@ -157,16 +157,32 @@ jobs:
         if: inputs.mode == 'kernel'
         shell: bash
         working-directory: work/hakios-xnu-kernel-davinci
+        env:
+          THEOS: /home/runner/theos
+          DARWIN_SDK: /home/runner/theos/sdks/iPhoneOS16.5.sdk
         run: |
           if [ -d /usr/lib/llvm-20/bin ]; then export XNU_CLANG_DIR=/usr/lib/llvm-20/bin; fi
+          df -h / | tail -1
+          set +e
           KERNEL_DEFCONFIG="$PWD/arch/arm64/boot/dts/davinci/kernel_defconfig" \
           KCONFIG_FRAGMENTS="$PWD/arch/arm64/boot/dts/davinci/kernel.config" \
-            ./kernel/build.sh
+            ./kernel/build.sh 2>&1 | tee "$GITHUB_WORKSPACE/kernel-build.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            grep -inE "error:|fatal:|die|no such|not found|command not found" "$GITHUB_WORKSPACE/kernel-build.log" | head -25 > "$GITHUB_WORKSPACE/kernel-errors.txt" || true
+            while IFS= read -r line; do echo "::error title=kernel build failed::$line"; done < "$GITHUB_WORKSPACE/kernel-errors.txt"
+            { echo "## Kernel build log (tail)"; echo '```'; tail -80 "$GITHUB_WORKSPACE/kernel-build.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit "$rc"
+          fi
 
       - name: Build davinci loader
         if: inputs.mode == 'kernel'
         shell: bash
         working-directory: work/hakios-xnu-kernel-davinci
+        env:
+          THEOS: /home/runner/theos
+          DARWIN_SDK: /home/runner/theos/sdks/iPhoneOS16.5.sdk
         run: |
           if [ -d /usr/lib/llvm-20/bin ]; then export XNU_CLANG_DIR=/usr/lib/llvm-20/bin; fi
           ./arch/arm64/boot/build.sh
@@ -215,6 +231,17 @@ jobs:
           ./scripts/davinci.sh build
           ./scripts/davinci.sh system
           df -h /
+
+      - name: Upload kernel build log
+        if: ${{ always() && inputs.mode == 'kernel' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: davinci-kernel-log-${{ github.run_number }}
+          path: |
+            kernel-build.log
+            kernel-errors.txt
+          retention-days: 3
+          if-no-files-found: ignore
 
       - name: Upload kernel build outputs
         if: ${{ always() && inputs.mode == 'kernel' }}
