@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 610" role="img" aria-label="iOS 27 on a Xiaomi Mi 9T (davinci)">
+  <defs>
+    <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset=".55" stop-color="#0ea5e9"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#26262e"/>
+      <stop offset="1" stop-color="#0b0b10"/>
+    </linearGradient>
+  </defs>
+
+  <!-- телефон: Mi 9T без вырезов (выдвижная фронтальная камера) -->
+  <rect x="10" y="5" width="280" height="600" rx="44" fill="url(#body)"/>
+  <rect x="22" y="17" width="256" height="576" rx="34" fill="url(#screen)"/>
+
+  <!-- статус-бар -->
+  <rect x="38" y="34" width="34" height="7" rx="3.5" fill="#ffffff" opacity=".85"/>
+  <rect x="212" y="32" width="5" height="9" rx="2" fill="#ffffff" opacity=".85"/>
+  <rect x="221" y="30" width="5" height="11" rx="2" fill="#ffffff" opacity=".85"/>
+  <rect x="230" y="28" width="5" height="13" rx="2" fill="#ffffff" opacity=".85"/>
+  <rect x="241" y="33" width="20" height="9" rx="4.5" fill="none" stroke="#ffffff" stroke-opacity=".85" stroke-width="1.6"/>
+
+  <!-- сетка приложений -->
+  <g>
+    <rect x="38"  y="84"  width="48" height="48" rx="13" fill="#ffffff" opacity=".92"/>
+    <rect x="100" y="84"  width="48" height="48" rx="13" fill="#f59e0b" opacity=".92"/>
+    <rect x="162" y="84"  width="48" height="48" rx="13" fill="#22c55e" opacity=".92"/>
+    <rect x="224" y="84"  width="40" height="48" rx="13" fill="#ef4444" opacity=".92"/>
+
+    <rect x="38"  y="152" width="48" height="48" rx="13" fill="#3b82f6" opacity=".92"/>
+    <rect x="100" y="152" width="48" height="48" rx="13" fill="#ffffff" opacity=".92"/>
+    <rect x="162" y="152" width="48" height="48" rx="13" fill="#a855f7" opacity=".92"/>
+    <rect x="224" y="152" width="40" height="48" rx="13" fill="#ffffff" opacity=".92"/>
+
+    <rect x="38"  y="220" width="48" height="48" rx="13" fill="#ffffff" opacity=".92"/>
+    <rect x="100" y="220" width="48" height="48" rx="13" fill="#14b8a6" opacity=".92"/>
+    <rect x="162" y="220" width="48" height="48" rx="13" fill="#f97316" opacity=".92"/>
+    <rect x="224" y="220" width="40" height="48" rx="13" fill="#64748b" opacity=".92"/>
+
+    <rect x="38"  y="288" width="48" height="48" rx="13" fill="#eab308" opacity=".92"/>
+    <rect x="100" y="288" width="48" height="48" rx="13" fill="#ec4899" opacity=".92"/>
+    <rect x="162" y="288" width="48" height="48" rx="13" fill="#ffffff" opacity=".92"/>
+    <rect x="224" y="288" width="40" height="48" rx="13" fill="#ffffff" opacity=".92"/>
+  </g>
+
+  <!-- пара виджетов поверх сетки -->
+  <rect x="38" y="364" width="110" height="64" rx="16" fill="#ffffff" opacity=".28"/>
+  <rect x="162" y="364" width="102" height="64" rx="16" fill="#ffffff" opacity=".28"/>
+
+  <!-- док -->
+  <rect x="30" y="488" width="240" height="72" rx="22" fill="#ffffff" opacity=".22"/>
+  <rect x="44"  y="500" width="48" height="48" rx="13" fill="#22c55e" opacity=".95"/>
+  <rect x="106" y="500" width="48" height="48" rx="13" fill="#3b82f6" opacity=".95"/>
+  <rect x="168" y="500" width="48" height="48" rx="13" fill="#ffffff" opacity=".95"/>
+  <rect x="228" y="500" width="34" height="48" rx="13" fill="#64748b" opacity=".95"/>
+
+  <!-- индикатор домашнего экрана -->
+  <rect x="110" y="574" width="80" height="6" rx="3" fill="#ffffff" opacity=".9"/>
+</svg>
