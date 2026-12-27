@@ -14,6 +14,14 @@ warn() { echo "WARN $*"; }
 echo "== Система"
 [ "$(uname -s)" = "Linux" ] && ok "Linux" || miss "нужен Linux (хост сборки)"
 [ "$(uname -m)" = "x86_64" ] && ok "x86_64" || warn "архитектура $($uname -m): upstream собирает на x86_64"
+if [ -r /etc/os-release ]; then
+	# shellcheck disable=SC1091
+	. /etc/os-release 2>/dev/null || true
+	case " ${ID:-} ${ID_LIKE:-} " in
+	*" ubuntu "* | *" debian "*) ok "база системы ${PRETTY_NAME:-$ID}: setup-ubuntu.sh встанет нативно" ;;
+	*) warn "хост не Debian/Ubuntu (${PRETTY_NAME:-${ID:-неизвестно}}): setup-ubuntu.sh нативно не встанет — собирай в Distrobox Ubuntu (docs/BUILD-27.md, шаг 2)" ;;
+	esac
+fi
 RAM_MB=$(awk '/MemTotal/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
 [ "${RAM_MB:-0}" -ge 8192 ] && ok "RAM ~${RAM_MB} MB" || warn "RAM мало (${RAM_MB} MB), upstream хочет 8+ ГБ"
 FREE_G=$(df -P "$REPO" 2>/dev/null | awk 'NR==2{print int($4/1024/1024)}')

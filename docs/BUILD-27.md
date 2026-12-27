@@ -55,6 +55,26 @@ git clone --depth 1 https://github.com/theos/theos ~/theos
 # SDK iPhoneOS16.5.sdk положить в ~/theos/sdks/ (или указать THEOS= / DARWIN_SDK=)
 ```
 
+### Если хост — RyokuOS (immutable/atomic)
+
+Нативный `setup-ubuntu.sh` не встанет: хост не Debian/Ubuntu, apt на нём нет.
+Решение: вся сборка — внутри Distrobox с Ubuntu 24.04, хост-систему не трогаем
+(USB-устройства Distrobox видит сама):
+
+```sh
+distrobox create --name hakios --image ubuntu:24.04
+distrobox enter hakios
+# внутри контейнера — всё как в шаге 2 выше:
+cd ~/mi9t-hackios/work/hakios-xnu-kernel-davinci
+scripts/setup-ubuntu.sh kernel loader phone
+export XNU_CLANG_DIR=/usr/lib/llvm-20/bin
+```
+
+Если Distrobox нет — подойдёт голый podman/docker с пробросом каталога репозитория и USB:
+`podman run -it --rm -v $HOME/mi9t-hackios:$HOME/mi9t-hackios -v /dev/bus/usb:/dev/bus/usb --privileged ubuntu:24.04`.
+Телефон внутри контейнера должен находиться через `adb devices` / `fastboot devices`;
+права на USB-устройства задаёт udev хоста — если телефон не виден, это решается правилами udev на хосте, а не в контейнере.
+
 ## Шаг 3. IPSW iOS 27.2 — свой, с серверов Apple
 
 Нужна прошивка **iPhone 11 (iPhone12,1) 27.2 (24B119)**:
