@@ -1,61 +1,70 @@
-# mi9t-hackios — iPadOS на Xiaomi Mi 9T (davinci)
+<img align="right" src="assets/mi9t-home.svg" width="300" alt="iOS 27 on a Xiaomi Mi 9T (davinci)">
 
-> Цель проекта: запустить **iPadOS 27** (юзерленд Darwin 27 от iPad) на телефоне **Xiaomi Mi 9T (кодовое имя `davinci`)** — тем же способом, что проект [hxfuxyy/iPadOS-nabu](https://github.com/hxfuxyy/iPadOS-nabu) делает это для планшета Xiaomi Pad 5 (`nabu`).
+# iPadOS on the Xiaomi Mi 9T
 
-## Почему это вообще реально
+[![Гайд сборки](https://img.shields.io/badge/Build-Guide-229ED9?style=flat-square)](docs/BUILD-27.md)
+[![Darwin 27](https://img.shields.io/badge/Darwin-27.2-555555?style=flat-square)](docs/VERSIONS.md)
+[![Статус](https://img.shields.io/badge/Status-Experimental-f59e0b?style=flat-square)](docs/PORTING.md)
 
-- На Mi 9T уже работает **iOS 27 / Darwin 27** проектом [Pistachio-Project/hakios-davinci](https://github.com/Pistachio-Project/hakios-davinci): система грузится с собственного раздела до домашнего экрана, работают тач, GPU/Metal, звук, микрофон, Wi-Fi, поворот экрана, яркость и батарея.
-- iPadOS и iOS 27 — один и тот же Darwin 27. Разница — в юзерленде (SpringBoard, системные приложения, разрешение/масштаб) и в IPSW-прошивке, из которой он собирается.
-- Значит задача порта: **оставить davinci-ядро, драйверы, UEFI и прошивки железа, а систему собрать из iPadOS IPSW** вместо iOS.
+HakiOS запускает iOS 27 на Xiaomi Mi 9T (`davinci`): не эмулятор и не лаунчер, а настоящая iOS на открытом ядре Apple с драйверами под этот телефон. Следующий этап проекта — iPad-юзерленд поверх того же ядра Darwin 27.
 
-## А что насчёт iOS 18?
+## Язык
 
-Коротко: готовой iOS 18 для Mi 9T не существует. Версия iOS жёстко привязана к версии ядра Darwin (iOS 18 = Darwin 24), а davinci-драйверы сегодня есть только под Darwin 27 (и экспериментально под Darwin 22 / iOS 16). Порт iOS 18 существует на близком железе (Redmi Note 9S, тот же Adreno 618) — теоретически его можно перенести, но это отдельный порт ядра. Детали и сравнение всех версий: [docs/VERSIONS.md](docs/VERSIONS.md).
+**`Русский`**
 
-## Чего здесь пока нет
+## ⚠️ Перед стартом
 
-⚠️ Готового образа iPadOS для Mi 9T **не существует**. Образ от iPadOS-nabu прошить на davinci нельзя: разные SoC (SM8150 vs SM7150), GPU (Adreno 640 vs 618), панели и драйверы. Этот репозиторий — точка входа и план работ; первым шагом всегда собирается рабочий iOS 27 из hakios-davinci, и только потом поверх него меняется юзерленд.
+> [!WARNING]
+> Это только для **Xiaomi Mi 9T / Redmi K20 (`davinci`)**. Всё на свой риск: сначала полный бэкап. Для системы нужен отдельный раздел `darwin` (24 ГиБ) — он создаётся вручную и может стереть данные Android. Boot chain и прошивки телефона не трогаем никогда.
 
-## Откуда берутся составные части
+> [!NOTE]
+> Иди по гайдам из этого репозитория, а не по видео: видео устаревают быстрее. Запуск — только `fastboot boot` из RAM: после перезагрузки телефон возвращается в Android.
 
-| Часть | Источник |
-|---|---|
-| Рабочая сборка iOS 27 для davinci (UEFI, board.dts, прошивки, инструкции) | [Pistachio-Project/hakios-davinci](https://github.com/Pistachio-Project/hakios-davinci) |
-| Ядро XNU ветка `davinci` | [Pistachio-Project/hakios-xnu-kernel-davinci](https://github.com/Pistachio-Project/hakios-xnu-kernel-davinci) |
-| Референс iPadOS: скрипты сборки, IPSW iPad12,1, APFS-образы | [hxfuxyy/iPadOS-nabu](https://github.com/hxfuxyy/iPadOS-nabu) ветка `27.2` |
-| UEFI (Mu-Silicium, порт phoenixPkg под SM7150) | [Project-Silicium/Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium) |
+## Что работает
 
-## Что понадобится тебе
+База iOS 27 на уровне upstream-порта davinci (первый запуск на этом конкретном телефоне ещё впереди — см. статус ниже):
 
-- Xiaomi Mi 9T с **разблокированным bootloader** (свои данные могут пропасть — делай бэкап).
-- Компьютер с Linux x86_64, ~50 ГБ свободного места, 8+ ГБ RAM.
-- **Собственные** прошивки железа с твоего телефона (`firmware/davinci/fw/` из Android `/vendor/firmware`) — они не лежат в git и не должны коммититься.
-- **Собственный IPSW** с серверов Apple (для iOS-базы и отдельно — iPadOS от iPad12,1).
-- Терпение: сборка занимает 25–60+ минут, и первый запуск iPad-юзерленда на телефоне — эксперимент, а не готовый продукт.
+- **Повседневно:** тач, звук и микрофон, Wi-Fi, поворот экрана, яркость и батарея
+- **Система:** графика через GPU/Metal на Adreno 618, домашний экран грузится с собственного раздела
+- **Пока нет:** сотовая связь, камера, GPS, сон и энергосбережение; проксимити/датчик света, разговорный динамик и джек 3.5 мм
+- **Приложения:** из App Store не откроются — они зашифрованы под железо Apple
 
-## План работ
+Полная картина по версиям — в [docs/VERSIONS.md](docs/VERSIONS.md): готовой iOS 18 для davinci нет, iOS 27 — единственный далеко зашедший путь.
 
-1. **База:** собрать и запустить iOS 27 по инструкции hakios-davinci (`make phone FROM=... DEVICE=davinci`), убедиться, что железо работает именно на твоём аппарате.
-2. **iPad-юзерленд:** адаптировать конвейер iPadOS-nabu (`scripts/build-all.sh`: `--fetch-ipsw --kernel --apfs --boot-img`) под davinci — ядро и прошивки davinci, APFS-образ из iPad IPSW.
-3. **Адаптация под телефонный экран:** iPad SpringBoard рассчитан на большой экран и альбомную ориентацию — масштаб интерфейса, статус-бар и жесты на 2340×1080 в портрете потребуют правок/экспериментов.
-4. **Запуск без прошивки boot chain:** как и в hakios-davinci, загрузка через `fastboot boot` из RAM — Android остаётся рабочим.
+## Начать
 
-Подробности и сравнение платформ — в [docs/PORTING.md](docs/PORTING.md).
+- **[`📖 Гайд сборки iOS 27`](docs/BUILD-27.md)** — от подготовки ПК до первого запуска
+- **[`🛠️ Подготовка дерева`](scripts/setup.sh)** — клонирует ядро и пакет устройства в `work/`
+- **[`✅ Проверка окружения`](scripts/check-env.sh)** — что есть и чего не хватает на твоём ПК
+- **[`🗺️ План порта iPadOS`](docs/PORTING.md)** — что будет после рабочей базы
 
-## Предупреждения
-
-- Это **экспериментальная** система: на davinci пока не работают сотовая связь, камера, GPS, разговорный динамик, 3.5-мм джек, проксимити/датчик света и энергосбережение сна (статус iOS-порта на 2026-12-13).
-- Приложения из App Store не откроются: они зашифрованы под железо Apple.
-- Файлы Apple (IPSW, .dyld, прошивки) и вендорные бинарники не коммитятся в репозиторий — см. `.gitignore`.
-- Всё делаешь на свой риск: разблокировка bootloader и эксперименты с загрузчиком могут окирпичить устройство.
+Что-то пошло не так? Смотри логи в `logs/` после запуска и предупреждения в [гайде сборки](docs/BUILD-27.md).
 
 ## Статус
 
-- [x] Исследование: iOS 27 на davinci работает, iPadOS-порт на этой базе реален
+- [x] Исследование: iOS 27 на davinci работает upstream, iPadOS-порт на этой базе реален
 - [x] Выбран путь: сначала iOS 27 (Darwin 27), потом iPad-юзерленд
-- [x] Гайд сборки базы и скрипты окружения готовы (`docs/BUILD-27.md`, `scripts/`)
-- [x] Целевой ПК подтверждён: RyokuOS, i3-12100F, 16 ГБ RAM, ~200 ГБ свободно (сборка — в Distrobox Ubuntu)
+- [x] Целевой ПК: RyokuOS, i3-12100F, 16 ГБ RAM, ~200 ГБ свободно (сборка в Distrobox)
 - [x] Bootloader на Mi 9T разблокирован
 - [ ] Сборка базовой iOS 27 на личном Mi 9T
-- [ ] Адаптация скриптов iPadOS-nabu под davinci
-- [ ] Первый запуск iPad-юзерленда на телефоне
+- [ ] Адаптация юзерленда iPadOS под davinci
+- [ ] Первый запуск iPad-интерфейса на телефоне
+
+<br clear="right">
+
+<details>
+<summary><b>Для разработчиков</b></summary>
+
+- [Сборка из исходников](docs/BUILD-27.md)
+- [План портирования и сравнение платформ](docs/PORTING.md)
+- [Версии iOS ↔ Darwin](docs/VERSIONS.md)
+- Upstream: [hakios-davinci](https://github.com/Pistachio-Project/hakios-davinci) · [ядро, ветка davinci](https://github.com/Pistachio-Project/hakios-xnu-kernel-davinci) · [Mu-Silicium](https://github.com/Project-Silicium/Mu-Silicium)
+- Референс iPadOS: [hxfuxyy/iPadOS-nabu](https://github.com/hxfuxyy/iPadOS-nabu) (ветка `27.2`)
+
+</details>
+
+## Credits
+
+Собрано поверх открытого ядра XNU от Apple и [Project Silicium](https://github.com/Project-Silicium/Mu-Silicium); порт под davinci — Pistachio-Project и сообщество HakiOS.
+
+<sub>Независимый проект, не аффилирован с Apple и Xiaomi. Файлы Apple и прошивки здесь не распространяются: IPSW твой ПК качает с серверов Apple сам, а прошивки железа берутся с твоего телефона.</sub>
