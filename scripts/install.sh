@@ -180,6 +180,20 @@ else
 	rm -rf "$TMPD"
 fi
 
+# ldid нужен inj26/root26 для подписей; в git-клоне theos тулчейна нет (он ставится инсталлятором),
+# поэтому берём релизный бинарь Procursus, если ldid ещё нет ни в PATH, ни в theos
+if ! command -v ldid >/dev/null 2>&1 && [ ! -x "$THEOS_DIR/toolchain/linux/iphone/bin/ldid" ]; then
+	say "ldid: скачиваю релизный бинарь Procursus..."
+	mkdir -p "$HOME/.local/bin"
+	LDID_URL=$(curl -fsSL https://api.github.com/repos/ProcursusTeam/ldid/releases/latest | grep -o '"browser_download_url": *"[^"]*"' | sed 's/.*: *"//;s/"$//' | grep '/ldid_linux_x86_64$' | head -n 1 || true)
+	if [ -n "${LDID_URL:-}" ]; then
+		curl -fsSL "$LDID_URL" -o "$HOME/.local/bin/ldid" && chmod +x "$HOME/.local/bin/ldid" && echo "ldid установлен: $HOME/.local/bin/ldid"
+	else
+		warn "не смог скачать ldid — поставь вручную: https://github.com/ProcursusTeam/ldid/releases"
+	fi
+fi
+export PATH="$HOME/.local/bin:$PATH"
+
 # ---------------------------------------------------------------- IPSW
 say "Шаг 5/8: IPSW iOS 27.2 (iPhone 11) — это ~10 ГБ"
 [ -s "$IPSW_FILE" ] && echo "IPSW уже скачан: $IPSW_FILE" || run curl -L -C - -o "$IPSW_FILE" "$IPSW_URL"
