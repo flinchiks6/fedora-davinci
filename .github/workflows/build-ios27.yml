@@ -83,6 +83,15 @@ jobs:
           sudo apt-get clean
           clang --version | head -1
           [ -d /usr/lib/llvm-20/bin ] || echo "::warning::/usr/lib/llvm-20/bin not found, scripts will fall back to clang from PATH"
+          # mk-mesa.sh (meson cross-file) and the Metal Makefile call unversioned llvm-ar/ranlib/strip;
+          # the llvm-20 apt package ships them only as /usr/lib/llvm-20/bin/llvm-* (not in PATH) and versioned in /usr/bin
+          for t in ar ranlib strip objdump nm objcopy; do
+            src="/usr/lib/llvm-20/bin/llvm-$t"
+            if [ -x "$src" ] && ! command -v "llvm-$t" >/dev/null 2>&1; then
+              sudo ln -sf "$src" "/usr/local/bin/llvm-$t"
+            fi
+          done
+          command -v llvm-ar >/dev/null 2>&1 && llvm-ar --version 2>/dev/null | head -1 || echo "::error title=llvm tools::llvm-ar still not on PATH after symlinks"
 
       - name: Free space before cloning
         shell: bash
@@ -272,6 +281,22 @@ jobs:
             { grep -inE "error:|fatal|die|cannot|failed|missing|No space|Traceback" "$GITHUB_WORKSPACE/full-build.log" | head -6; echo "---TAIL---"; tail -12 "$GITHUB_WORKSPACE/full-build.log"; } > "$GITHUB_WORKSPACE/full-errors.txt" || true
             while IFS= read -r line; do clean=$(printf '%s' "$line" | tr -d '\r' | sed 's/\x1b\[[0-9;]*m//g'); echo "::error title=full build::${clean:0:900}"; done < "$GITHUB_WORKSPACE/full-errors.txt"
           fi
+          SUM="$GITHUB_WORKSPACE/full-summary.txt"
+          {
+            echo "### Full build failure diagnostics"
+            echo '```text'
+            echo "--- full-build.log (tail) ---"
+            tail -25 "$GITHUB_WORKSPACE/full-build.log" 2>/dev/null
+            for f in "$GITHUB_WORKSPACE"/work/hakios-xnu-kernel-davinci/ios27/obj/mk-mesa.log \
+                     "$GITHUB_WORKSPACE"/work/xnu-12377-hakios-deps/build/mesa/meson-setup-*.log \
+                     "$GITHUB_WORKSPACE"/work/xnu-12377-hakios-deps/build/mesa/ninja-*.log; do
+              [ -f "$f" ] || continue
+              echo "--- $f (tail) ---"
+              tail -25 "$f"
+            done
+            echo '```'
+          } > "$SUM" 2>/dev/null || true
+          tr -d '\r' "$SUM" | sed 's/\x1b\[[0-9;]*m//g' >> "$GITHUB_STEP_SUMMARY" || true
 
       - name: Upload full build log
         if: ${{ always() && inputs.mode == 'full' }}
