@@ -1,0 +1,279 @@
+#!/usr/bin/env bash
+# mi9t-hackios — ОДИН скрипт на весь процесс: iOS 27 (Darwin 27) на Xiaomi Mi 9T (davinci).
+#
+#   ./scripts/install.sh                     всё по порядку: зависимости, скачивание, сборка
+#   ./scripts/install.sh --dry-run           только печатать команды, ничего не делать
+#   ./scripts/install.sh --skip-build        остановиться перед сборкой ядра
+#   ./scripts/install.sh --ipsw-file FILE    использовать уже скачанный IPSW
+#   XBL_EXTRACT=/path/dir ./scripts/install.sh   заодно собрать UEFI (нужен вывод UEFIReader по xbl)
+#
+# Системы: CachyOS / RyokuOS / Arch — нативно (pacman). Ubuntu/Debian — нативно (apt).
+# Остальные дистрибутивы — автоматически внутри Distrobox с Ubuntu 24.04.
+#
+# Скрипт НЕ создаёт раздел darwin на телефоне и НЕ пишет ничего в телефон.
+# Финальные ручные шаги он печатает в конце: docs/NEWBIE.md (для новичков),
+# docs/BUILD-27.md шаги 6-7 (подробно).
+
+set -euo pipefail
+
+REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+WORK="$REPO/work"
+KERNEL="$WORK/hakios-xnu-kernel-davinci"
+BOARD="$WORK/hakios-davinci"
+IOS_DIR="$REPO/ios27"
+IPSW_NAME="iPhone12,1_27.2_24B119_Restore.ipsw"
+IPSW_URL="https://updates.cdn-apple.com/2026FallFCS/22a2de9b-5ef9-44b7-9ace-62f861167fd8/$IPSW_NAME"
+IPSW_FILE="$WORK/$IPSW_NAME"
+THEOS_DIR="${THEOS:-$HOME/theos}"
+SUDO=""
+[ "$(id -u)" != "0" ] && SUDO="sudo"
+
+DRY_RUN=${DRY_RUN:-0}
+SKIP_BUILD=0
+ORIG_ARGS=("$@")
+for a in "$@"; do
+	case "$a" in
+	--dry-run) DRY_RUN=1 ;;
+	--skip-build) SKIP_BUILD=1 ;;
+	--ipsw-file) ;;
+	--help | -h)
+		sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+		exit 0
+		;;
+	esac
+done
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--ipsw-file)
+		IPSW_FILE=${2:?--ipsw-file нужно значение}
+		shift 2
+		;;
+	*) shift ;;
+	esac
+done
+
+say()  { printf '\n==> %s\n' "$*"; }
+warn() { echo "ВНИМАНИЕ: $*" >&2; }
+die()  { echo "ОШИБКА: $*" >&2; exit 1; }
+
+run() {
+	if [ "$DRY_RUN" = "1" ]; then
+		echo "[dry-run] $*"
+	else
+		echo "+ $*"
+		"$@"
+	fi
+}
+
+run_in() {
+	local dir="$1"
+	shift
+	if [ "$DRY_RUN" = "1" ]; then
+		echo "[dry-run] (cd $dir && $*)"
+	else
+		echo "+ (cd $dir && $*)"
+		(cd "$dir" && "$@")
+	fi
+}
+
+# ---------------------------------------------------------------- семья системы
+detect_family() {
+	if command -v pacman >/dev/null 2>&1; then
+		echo arch
+	elif [ -r /etc/os-release ] && grep -qE '^(ID|ID_LIKE)=.*(debian|ubuntu)' /etc/os-release; then
+		echo debian
+	else
+		echo box
+	fi
+}
+
+FAMILY=$(detect_family)
+
+if [ "$FAMILY" = "box" ]; then
+	if [ "${MI9T_BOX:-0}" = "1" ]; then
+		die "внутри контейнера, но apt не нашёлся — что-то странное с образом"
+	fi
+	say "Хост не Arch и не Debian/Ubuntu — собираем внутри Distrobox (Ubuntu 24.04)"
+	if ! command -v distrobox >/dev/null 2>&1; then
+		die "нет distrobox. Поставь distrobox и podman/docker из центра приложений твоей системы и запусти скрипт снова."
+	fi
+	if [ "$DRY_RUN" = "1" ]; then
+		echo "[dry-run] distrobox create --name mi9t-hackios --image ubuntu:24.04"
+		echo "[dry-run] distrobox enter mi9t-hackios -- env MI9T_BOX=1 $REPO/scripts/install.sh ${ORIG_ARGS[*]}"
+		exit 0
+	fi
+	if ! distrobox list 2>/dev/null | grep -q "mi9t-hackios"; then
+		distrobox create --name mi9t-hackios --image ubuntu:24.04
+	fi
+	exec distrobox enter mi9t-hackios -- env MI9T_BOX=1 "$REPO/scripts/install.sh" "${ORIG_ARGS[@]}"
+fi
+
+# ---------------------------------------------------------------- префлайт
+say "Проверка машины (подробно: ./scripts/check-env.sh)"
+[ "$(uname -s)" = "Linux" ] || die "нужен Linux"
+[ "$(uname -m)" = "x86_64" ] || warn "архитектура $(uname -m): upstream собирает на x86_64"
+RAM_MB=$(awk '/MemTotal/{printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
+[ "${RAM_MB:-0}" -ge 8192 ] || warn "RAM ${RAM_MB} MB — сборке надо 8+ ГБ"
+FREE_G=$(df -P "$REPO" 2>/dev/null | awk 'NR==2{print int($4/1024/1024)}')
+[ "${FREE_G:-0}" -ge 50 ] || warn "свободно ~${FREE_G} ГБ — сборке и IPSW надо ~50 ГБ суммарно"
+
+# ---------------------------------------------------------------- git/curl, клоны
+say "Шаг 1/8: исходники в work/ (ядро и пакет устройства)"
+if ! command -v git >/dev/null 2>&1; then
+	case "$FAMILY" in
+	arch)   run $SUDO pacman -Sy --noconfirm git curl ;;
+	debian) run $SUDO apt-get update -q && run $SUDO apt-get install -y -q git curl ;;
+	esac
+fi
+run env DRY_RUN="$DRY_RUN" bash "$REPO/scripts/setup.sh"
+
+# ---------------------------------------------------------------- зависимости хоста
+say "Шаг 2/8: зависимости ($FAMILY)"
+if [ "$FAMILY" = "arch" ]; then
+	# shellcheck disable=SC2086
+	run $SUDO pacman -Sy --needed --noconfirm \
+		base-devel clang lld llvm python git perl xz flex bison m4 autoconf automake gawk \
+		curl unzip p7zip android-tools meson ninja openssl zlib file
+elif [ "$FAMILY" = "debian" ]; then
+	run_in "$KERNEL" ./scripts/setup-ubuntu.sh kernel loader phone
+	# shellcheck disable=SC2086
+	run $SUDO apt-get install -y -q p7zip-full
+fi
+
+# ---------------------------------------------------------------- theos + SDK
+say "Шаг 3/8: theos и iPhoneOS16.5.sdk"
+if [ -d "$THEOS_DIR/sdks/iPhoneOS16.5.sdk" ]; then
+	echo "theos с SDK уже есть: $THEOS_DIR"
+else
+	run git clone --depth 1 --recursive https://github.com/theos/theos "$THEOS_DIR"
+	SDKTMP="$WORK/theos-sdks"
+	run git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks "$SDKTMP"
+	run_in "$SDKTMP" git sparse-checkout set iPhoneOS16.5.sdk
+	run mkdir -p "$THEOS_DIR/sdks"
+	run cp -a "$SDKTMP/iPhoneOS16.5.sdk" "$THEOS_DIR/sdks/"
+	if [ "$DRY_RUN" = "0" ]; then rm -rf "$SDKTMP"; fi
+fi
+
+# ---------------------------------------------------------------- ipsw tool
+say "Шаг 4/8: утилита ipsw (blacktop)"
+export PATH="$HOME/.local/bin:$PATH"
+if command -v ipsw >/dev/null 2>&1; then
+	echo "ipsw уже есть"
+elif [ "$DRY_RUN" = "1" ]; then
+	echo "[dry-run] скачать ipsw с GitHub releases (blacktop/ipsw, linux x86_64) в ~/.local/bin"
+else
+	TMPD=$(mktemp -d)
+	URL=$(curl -fsSL https://api.github.com/repos/blacktop/ipsw/releases/latest \
+		| grep -o '"browser_download_url": *"[^"]*linux_x86_64[^"]*\.tar\.gz"' \
+		| head -n 1 | sed 's/.*: *"//;s/"$//' || true)
+	if [ -n "${URL:-}" ]; then
+		curl -fsSL "$URL" -o "$TMPD/ipsw.tar.gz"
+		tar -xzf "$TMPD/ipsw.tar.gz" -C "$TMPD"
+		BIN=$(find "$TMPD" -maxdepth 2 -type f -name ipsw | head -n 1)
+		mkdir -p "$HOME/.local/bin"
+		install -m 0755 "$BIN" "$HOME/.local/bin/ipsw"
+		echo "ipsw установлен в ~/.local/bin"
+	else
+		warn "не смог найти ipsw в релизах blacktop/ipsw — поставь вручную: https://github.com/blacktop/ipsw/releases"
+	fi
+	rm -rf "$TMPD"
+fi
+
+# ---------------------------------------------------------------- IPSW
+say "Шаг 5/8: IPSW iOS 27.2 (iPhone 11) — это ~10 ГБ"
+[ -s "$IPSW_FILE" ] && echo "IPSW уже скачан: $IPSW_FILE" || run curl -L -C - -o "$IPSW_FILE" "$IPSW_URL"
+[ "$DRY_RUN" = "1" ] || [ -s "$IPSW_FILE" ] || die "IPSW не скачался: $IPSW_FILE"
+
+if [ -f "$IOS_DIR/BuildManifest.plist" ]; then
+	echo "IPSW уже распакован в $IOS_DIR"
+else
+	say "Распаковка IPSW в ios27/ (один раз)"
+	run_in "$KERNEL" ./scripts/davinci.sh unpack "$IPSW_FILE"
+fi
+
+# ---------------------------------------------------------------- прошивки с телефона
+say "Шаг 6/8: прошивки железа с твоего телефона (GPU)"
+FWDIR="$KERNEL/firmware/davinci/fw"
+GPUFW="a630_sqe.fw a618_gmu.bin a615_zap.mdt a615_zap.b00 a615_zap.b01 a615_zap.b02"
+if [ "$DRY_RUN" = "1" ]; then
+	for f in $GPUFW; do echo "[dry-run] adb pull /vendor/firmware/$f $FWDIR/"; done
+elif ! command -v adb >/dev/null 2>&1; then
+	warn "нет adb — прошивки стянешь позже вручную (docs/BUILD-27.md, шаг 4)"
+elif [ "$(adb get-state 2>/dev/null || true)" != "device" ]; then
+	warn "телефон не виден adb. Включи отладку по USB и подтверди отладку на телефоне, затем повтори шаг 6."
+	warn "Инструкция и ручная команда: docs/BUILD-27.md, шаг 4."
+else
+	mkdir -p "$FWDIR"
+	pulled=0
+	for f in $GPUFW; do
+		if adb shell "test -f /vendor/firmware/$f" 2>/dev/null; then
+			adb pull "/vendor/firmware/$f" "$FWDIR/$f" >/dev/null
+			pulled=$((pulled + 1))
+		else
+			warn "на телефоне нет /vendor/firmware/$f — ищи: adb shell find /vendor/firmware -name $f"
+		fi
+	done
+	cfg=$(adb shell "find /vendor/firmware -name 'goodix*cfg*.bin' 2>/dev/null | head -n 1" | tr -d '\r' || true)
+	if [ -n "${cfg:-}" ]; then
+		adb pull "$cfg" "$FWDIR/$(basename "$cfg")" >/dev/null && echo "стянул конфиг тача: $cfg"
+	fi
+	echo "прошивок получено: $pulled из 6 (GPU)"
+fi
+
+# ---------------------------------------------------------------- UEFI (если задан EXTRACT)
+say "Шаг 7/8: UEFI для davinci"
+UEDIR="$KERNEL/firmware/davinci/uefi"
+if [ -f "$UEDIR/SILICIUM_UEFI.fd" ]; then
+	echo "UEFI уже собран: $UEDIR"
+elif [ -n "${XBL_EXTRACT:-}" ] && [ -d "${XBL_EXTRACT:-}" ]; then
+	MU="$WORK/mu-silicium"
+	[ -d "$MU/.git" ] || run git clone --depth 1 https://github.com/Project-Silicium/Mu-Silicium "$MU"
+	run bash "$BOARD/uefi/apply.sh" "$MU" "$XBL_EXTRACT"
+	run_in "$MU" env PAYLOAD_BASE=0x1F8C00000 python3 build_uefi.py -d davinci -r RELEASE
+	run mkdir -p "$UEDIR"
+	run cp "$MU/Build/davinciPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd" "$MU/BootShim/BootShim.bin" "$UEDIR/"
+	run cp "$MU/Resources/DTBs/davinci.dtb" "$UEDIR/device-tree.dtb"
+else
+	warn "UEFI не собран: нужен вывод UEFIReader по xbl твоего телефона."
+	warn "Дальше: сделай EXTRACT по docs/BUILD-27.md (шаг 5), затем запусти:"
+	warn "  XBL_EXTRACT=/path/to/extract $REPO/scripts/install.sh"
+fi
+
+# ---------------------------------------------------------------- сборка ядра и системы
+say "Шаг 8/8: сборка ядра, загрузчика и образа системы (25-60 минут)"
+if [ -d /usr/lib/llvm-20/bin ]; then
+	export XNU_CLANG_DIR=/usr/lib/llvm-20/bin
+fi
+if [ "$SKIP_BUILD" = "1" ]; then
+	warn "--skip-build: сборку пропускаю. Команда: (cd $KERNEL && scripts/davinci.sh build)"
+else
+	run_in "$KERNEL" ./scripts/davinci.sh build
+	run_in "$KERNEL" ./scripts/davinci.sh system
+fi
+
+# ---------------------------------------------------------------- итог
+say "Итоговая проверка окружения"
+bash "$REPO/scripts/check-env.sh" || true
+
+cat <<EOF
+
+========================================================================
+ АВТОМАТИЧЕСКАЯ ЧАСТЬ ГОТОВА. Скрипт ничего не писал в телефон
+ и не создавал раздел. Осталось сделать вручную (по порядку):
+
+ 1) ПОЛНЫЙ БЭКАП телефона.
+ 2) Создать раздел darwin (24 ГиБ) и файл firmware/davinci/darwin.json
+    в каталоге ядра. Как: docs/BUILD-27.md, шаг 6 (или docs/NEWBIE.md, п.5).
+ 3) Записать систему в раздел (команду выше напечатал davinci.sh system;
+    телефон в Android с adb root):
+      cd $KERNEL
+      DARWIN_WRITE=yes python3 darwin/tools/darwin-write.py write $IOS_DIR/system27-full.apfs 0
+ 4) Первый запуск (телефон по USB 2.0, SIM лучше вынуть):
+      scripts/davinci.sh run
+    Сессия — 900 секунд, потом телефон сам вернётся в Android.
+
+ Если на шагах 6-7 выше были ВНИМАНИЕ про прошивки/UEFI — закрой их
+ по docs/BUILD-27.md и просто перезапусти этот скрипт: он докачает
+ и дособирает только недостающее.
+========================================================================
+EOF
