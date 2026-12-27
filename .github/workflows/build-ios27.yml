@@ -15,6 +15,8 @@ on:
         default: ubuntu-latest-16-cores
         options:
           - ubuntu-latest-16-cores
+          - ubuntu-latest-8-cores
+          - ubuntu-latest-4-cores
           - ubuntu-24.04
       mode:
         description: "Режим сборки"
