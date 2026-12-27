@@ -106,9 +106,30 @@ jobs:
           clang --version | head -1
           [ -d /usr/lib/llvm-20/bin ] || echo "::warning::/usr/lib/llvm-20/bin not found, scripts will fall back to clang from PATH"
 
-      - name: Clone upstream kernel and board package
+      - name: Free space before cloning
         shell: bash
-        run: bash scripts/setup.sh
+        run: |
+          df -h /
+          echo "free MB:"
+          df --output=avail -m / | tail -n 1
+
+      - name: Checkout upstream kernel (davinci branch)
+        uses: actions/checkout@v4
+        with:
+          repository: Pistachio-Project/hakios-xnu-kernel-davinci
+          ref: davinci
+          path: work/hakios-xnu-kernel-davinci
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Checkout davinci board package
+        uses: actions/checkout@v4
+        with:
+          repository: Pistachio-Project/hakios-davinci
+          ref: master
+          path: work/hakios-davinci
+          fetch-depth: 1
+          persist-credentials: false
 
       - name: Install theos and iPhoneOS16.5.sdk
         shell: bash
