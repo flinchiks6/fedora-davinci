@@ -200,7 +200,8 @@ jobs:
         if: inputs.mode == 'full'
         shell: bash
         env:
-          THEOS: ${{ github.workspace }}/theos
+          THEOS: /home/runner/theos
+          DARWIN_SDK: /home/runner/theos/sdks/iPhoneOS16.5.sdk
         run: |
           cd "$GITHUB_WORKSPACE/work/hakios-xnu-kernel-davinci"
           mkdir -p firmware/davinci/fw firmware/davinci/uefi
