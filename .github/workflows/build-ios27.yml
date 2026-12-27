@@ -52,7 +52,17 @@ jobs:
           remove-haskell: 'true'
           remove-codeql: 'true'
           remove-docker-images: 'true'
-          remove-files: '/usr/local/lib/android;/usr/share/dotnet;/usr/local/share/powershell;/usr/share/swift;/usr/lib/jvm;/opt/ghc'
+
+      - name: Free more space (tool cache, large packages)
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: false
 
       - name: Remove leftover toolchains and docker cache
         shell: bash
@@ -103,6 +113,7 @@ jobs:
             git curl python3 perl xz-utils flex bison m4 autoconf automake gawk \
             clang-20 lld-20 llvm-20 clang lld gcc make cmake unzip p7zip-full \
             openssl libssl-dev zlib1g-dev file meson ninja-build pkg-config
+          sudo apt-get clean
           clang --version | head -1
           [ -d /usr/lib/llvm-20/bin ] || echo "::warning::/usr/lib/llvm-20/bin not found, scripts will fall back to clang from PATH"
 
@@ -170,7 +181,7 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -ne 0 ]; then
-            grep -inE "error:|fatal:|die|no such|not found|command not found" "$GITHUB_WORKSPACE/kernel-build.log" | head -25 > "$GITHUB_WORKSPACE/kernel-errors.txt" || true
+            grep -inE "error:|fatal:|die|no such|not found|command not found|[Nn]o space|error writing" "$GITHUB_WORKSPACE/kernel-build.log" | head -25 > "$GITHUB_WORKSPACE/kernel-errors.txt" || true
             while IFS= read -r line; do echo "::error title=kernel build failed::$line"; done < "$GITHUB_WORKSPACE/kernel-errors.txt"
             { echo "## Kernel build log (tail)"; echo '```'; tail -80 "$GITHUB_WORKSPACE/kernel-build.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
             exit "$rc"
