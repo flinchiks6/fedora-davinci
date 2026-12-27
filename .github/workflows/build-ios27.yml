@@ -204,6 +204,7 @@ jobs:
           THEOS: /home/runner/theos
           DARWIN_SDK: /home/runner/theos/sdks/iPhoneOS16.5.sdk
         run: |
+          exec > >(tee "$GITHUB_WORKSPACE/full-build.log") 2>&1
           cd "$GITHUB_WORKSPACE/work/hakios-xnu-kernel-davinci"
           mkdir -p firmware/davinci/fw firmware/davinci/uefi
           echo "::warning::CI has no phone firmware / UEFI extract. firmware/davinci/fw is an empty placeholder, the resulting image will NOT boot on a phone. This only verifies the build pipeline."
@@ -241,6 +242,24 @@ jobs:
             work/xnu-12377-hakios/BUILD/obj/**/mach.*
           retention-days: 7
           if-no-files-found: warn
+
+      - name: Annotate full build errors
+        if: ${{ failure() && inputs.mode == 'full' }}
+        shell: bash
+        run: |
+          if [ -f "$GITHUB_WORKSPACE/full-build.log" ]; then
+            { grep -inE "error:|fatal|die|cannot|failed|missing|No space|Traceback" "$GITHUB_WORKSPACE/full-build.log" | head -6; echo "---TAIL---"; tail -12 "$GITHUB_WORKSPACE/full-build.log"; } > "$GITHUB_WORKSPACE/full-errors.txt" || true
+            while IFS= read -r line; do clean=$(printf '%s' "$line" | tr -d '\r' | sed 's/\x1b\[[0-9;]*m//g'); echo "::error title=full build::${clean:0:900}"; done < "$GITHUB_WORKSPACE/full-errors.txt"
+          fi
+
+      - name: Upload full build log
+        if: ${{ always() && inputs.mode == 'full' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: davinci-full-log-${{ github.run_number }}
+          path: full-build.log
+          retention-days: 3
+          if-no-files-found: ignore
 
       - name: Upload system images
         if: ${{ always() && inputs.mode == 'full' }}
