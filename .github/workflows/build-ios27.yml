@@ -271,7 +271,9 @@ jobs:
           name: davinci-kernel-${{ github.run_number }}
           path: |
             work/hakios-xnu-kernel-davinci/build/**
+            work/hakios-xnu-kernel-davinci/arch/arm64/boot/*.efi
             work/hakios-xnu-kernel-davinci/arch/arm64/boot/**/*.efi
+            work/xnu-12377-hakios/BUILD/obj/**/mach.*
           retention-days: 7
           if-no-files-found: warn
 
