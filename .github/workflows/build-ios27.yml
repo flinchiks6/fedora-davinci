@@ -308,15 +308,15 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload system images
-        if: ${{ always() && inputs.mode == 'full' }}
+        if: inputs.mode == 'full'
         uses: actions/upload-artifact@v4
         with:
           name: davinci-system27-${{ github.run_number }}
           path: |
-            ios27/flashboot.apfs
-            ios27/system27-full.apfs
+            work/hakios-xnu-kernel-davinci/ios27/flashboot.apfs
+            work/hakios-xnu-kernel-davinci/ios27/system27-full.apfs
           retention-days: 3
-          if-no-files-found: warn
+          if-no-files-found: error
 
       - name: Summary
         if: always()
