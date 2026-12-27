@@ -1,0 +1,235 @@
+name: Build iOS 27 (davinci)
+
+# Ручной запуск: вкладка Actions → "Build iOS 27 (davinci)" → Run workflow.
+# mode=kernel — компилирует ядро Darwin 27 и загрузчик davinci (быстрая проверка тулчейна в CI).
+# mode=full   — дополнительно качает IPSW iOS 27.2, собирает образ системы davinci.sh build+system.
+#               На CI нет прошивок телефона и UEFI-extract, поэтому fw/ — пустая заглушка:
+#               образ не является загрузочным, это проверка всего конвейера сборки.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner (16-cores = большой диск после чистки)"
+        type: choice
+        default: ubuntu-latest-16-cores
+        options:
+          - ubuntu-latest-16-cores
+          - ubuntu-24.04
+      mode:
+        description: "Режим сборки"
+        type: choice
+        default: kernel
+        options:
+          - kernel
+          - full
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ios27-${{ inputs.mode }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 300
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Checkout mi9t-hackios
+        uses: actions/checkout@v4
+
+      # --- Шаг пользователя: удалить ненужные инструменты, нужно минимум 55 ГБ ---
+      - name: Free disk space (target >= 55 GB)
+        uses: easimon/maximize-build-space@v10
+        with:
+          root-reserve-mb: 1500
+          swap-size-mb: 1024
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+          remove-docker-images: 'true'
+          remove-files: '/usr/local/lib/android;/usr/share/dotnet;/usr/local/share/powershell;/usr/share/swift;/usr/lib/jvm;/opt/ghc'
+
+      - name: Remove leftover toolchains and docker cache
+        shell: bash
+        run: |
+          sudo rm -rf \
+            /usr/local/lib/android \
+            /usr/share/dotnet \
+            /usr/local/share/powershell \
+            /usr/share/swift \
+            /usr/lib/jvm \
+            /opt/ghc \
+            /usr/local/share/boost \
+            /usr/local/lib/heroku \
+            /usr/lib/google-cloud-sdk \
+            /opt/acttoolcache 2>/dev/null || true
+          docker system prune -af >/dev/null 2>&1 || true
+          docker images -q | xargs -r docker rmi -f >/dev/null 2>&1 || true
+          df -h /
+
+      - name: Check free disk space
+        id: space
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          df -h /
+          avail_mb=$(df --output=avail -m / | tail -n 1)
+          echo "Free disk space: ${avail_mb} MB"
+          echo "free_mb=${avail_mb}" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Free disk space"
+            echo "- available: **${avail_mb} MB**"
+            echo "- target: **>= 55000 MB**"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$avail_mb" -lt 55000 ]; then
+            if [ "$MODE" = "full" ]; then
+              echo "::error::Need at least 55 GB free for full build (got ${avail_mb} MB). Use the 16-cores runner."
+              exit 1
+            fi
+            echo "::warning::Free space ${avail_mb} MB < 55 GB. Kernel mode still fits; use ubuntu-latest-16-cores for full builds."
+          fi
+
+      - name: Install build dependencies
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            git curl python3 perl xz-utils flex bison m4 autoconf automake gawk \
+            clang-20 lld-20 llvm-20 clang lld make unzip p7zip-full \
+            openssl libssl-dev zlib1g-dev file meson ninja-build pkg-config
+          clang --version | head -1
+          [ -d /usr/lib/llvm-20/bin ] || echo "::warning::/usr/lib/llvm-20/bin not found, scripts will fall back to clang from PATH"
+
+      - name: Clone upstream kernel and board package
+        shell: bash
+        run: bash scripts/setup.sh
+
+      - name: Install theos and iPhoneOS16.5.sdk
+        shell: bash
+        env:
+          THEOS_DIR: ${{ github.workspace }}/theos
+        run: |
+          if [ ! -d "$THEOS_DIR/sdks/iPhoneOS16.5.sdk" ]; then
+            git clone --depth 1 --recursive https://github.com/theos/theos "$THEOS_DIR"
+            git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks "$GITHUB_WORKSPACE/work/theos-sdks"
+            git -C "$GITHUB_WORKSPACE/work/theos-sdks" sparse-checkout set iPhoneOS16.5.sdk
+            mkdir -p "$THEOS_DIR/sdks"
+            cp -a "$GITHUB_WORKSPACE/work/theos-sdks/iPhoneOS16.5.sdk" "$THEOS_DIR/sdks/"
+            rm -rf "$GITHUB_WORKSPACE/work/theos-sdks"
+          fi
+          ls "$THEOS_DIR/sdks/iPhoneOS16.5.sdk" | head
+
+      # --- Режим kernel: только ядро + загрузчик ---
+      - name: Fetch davinci board package into kernel tree
+        if: inputs.mode == 'kernel'
+        shell: bash
+        working-directory: work/hakios-xnu-kernel-davinci
+        run: ./tools/device.py add davinci --from https://github.com/Pistachio-Project/hakios-davinci
+
+      - name: Build Darwin 27 kernel (davinci)
+        if: inputs.mode == 'kernel'
+        shell: bash
+        working-directory: work/hakios-xnu-kernel-davinci
+        run: |
+          if [ -d /usr/lib/llvm-20/bin ]; then export XNU_CLANG_DIR=/usr/lib/llvm-20/bin; fi
+          KERNEL_DEFCONFIG="$PWD/arch/arm64/boot/dts/davinci/kernel_defconfig" \
+          KCONFIG_FRAGMENTS="$PWD/arch/arm64/boot/dts/davinci/kernel.config" \
+            ./kernel/build.sh
+
+      - name: Build davinci loader
+        if: inputs.mode == 'kernel'
+        shell: bash
+        working-directory: work/hakios-xnu-kernel-davinci
+        run: |
+          if [ -d /usr/lib/llvm-20/bin ]; then export XNU_CLANG_DIR=/usr/lib/llvm-20/bin; fi
+          ./arch/arm64/boot/build.sh
+          {
+            echo "## Build outputs"
+            echo '```'
+            find build arch/arm64/boot -type f \( -name '*.efi' -o -name '*.img' -o -name 'kernel*' \) 2>/dev/null | head -80
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # --- Режим full: IPSW + davinci.sh build/system ---
+      - name: Install ipsw tool
+        if: inputs.mode == 'full'
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          if ! command -v ipsw >/dev/null 2>&1; then
+            URL=$(curl -fsSL https://api.github.com/repos/blacktop/ipsw/releases/latest \
+              | grep -o '"browser_download_url": *"[^"]*linux_x86_64[^"]*\.tar\.gz"' \
+              | head -n 1 | sed 's/.*: *"//;s/"$//')
+            tmp=$(mktemp -d)
+            curl -fsSL "$URL" -o "$tmp/ipsw.tar.gz"
+            tar -xzf "$tmp/ipsw.tar.gz" -C "$tmp"
+            bin=$(find "$tmp" -maxdepth 2 -type f -name ipsw | head -n 1)
+            install -m 0755 "$bin" "$HOME/.local/bin/ipsw"
+          fi
+          export PATH="$HOME/.local/bin:$PATH"
+          ipsw version || true
+
+      - name: Download iOS 27.2 IPSW and build full image
+        if: inputs.mode == 'full'
+        shell: bash
+        env:
+          THEOS: ${{ github.workspace }}/theos
+        run: |
+          cd "$GITHUB_WORKSPACE/work/hakios-xnu-kernel-davinci"
+          mkdir -p firmware/davinci/fw firmware/davinci/uefi
+          echo "::warning::CI has no phone firmware / UEFI extract. firmware/davinci/fw is an empty placeholder, the resulting image will NOT boot on a phone. This only verifies the build pipeline."
+          curl -fL -o "$GITHUB_WORKSPACE/work/iPhone12,1_27.2_24B119_Restore.ipsw" \
+            "https://updates.cdn-apple.com/2026FallFCS/22a2de9b-5ef9-44b7-9ace-62f861167fd8/iPhone12,1_27.2_24B119_Restore.ipsw"
+          ls -lh "$GITHUB_WORKSPACE/work/iPhone12,1_27.2_24B119_Restore.ipsw"
+          export PATH="$HOME/.local/bin:$PATH"
+          if [ -d /usr/lib/llvm-20/bin ]; then export XNU_CLANG_DIR=/usr/lib/llvm-20/bin; fi
+          ./scripts/davinci.sh unpack "$GITHUB_WORKSPACE/work/iPhone12,1_27.2_24B119_Restore.ipsw"
+          ./scripts/davinci.sh build
+          ./scripts/davinci.sh system
+          df -h /
+
+      - name: Upload kernel build outputs
+        if: ${{ always() && inputs.mode == 'kernel' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: davinci-kernel-${{ github.run_number }}
+          path: |
+            work/hakios-xnu-kernel-davinci/build/**
+            work/hakios-xnu-kernel-davinci/arch/arm64/boot/**/*.efi
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload system images
+        if: ${{ always() && inputs.mode == 'full' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: davinci-system27-${{ github.run_number }}
+          path: |
+            ios27/flashboot.apfs
+            ios27/system27-full.apfs
+          retention-days: 3
+          if-no-files-found: warn
+
+      - name: Summary
+        if: always()
+        shell: bash
+        env:
+          MODE: ${{ inputs.mode }}
+          RUNNER: ${{ inputs.runner }}
+          FREE_MB: ${{ steps.space.outputs.free_mb }}
+        run: |
+          {
+            echo "## mi9t-hackios CI build"
+            echo "- mode: **$MODE**"
+            echo "- runner: **$RUNNER**"
+            echo "- free disk after cleanup: **${FREE_MB} MB**"
+            echo "- kernel source: Pistachio-Project/hakios-xnu-kernel-davinci (branch davinci)"
+            echo ""
+            echo "CI has no phone firmware (fw/) and no UEFI extract (xbl), so full images from CI are pipeline checks only and will not boot on a phone. Bootable builds: docs/BUILD-27.md / ./scripts/install.sh locally."
+          } >> "$GITHUB_STEP_SUMMARY"
