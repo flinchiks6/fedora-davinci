@@ -246,7 +246,7 @@ jobs:
           ./scripts/davinci.sh unpack "$GITHUB_WORKSPACE/work/iPhone12,1_27.2_24B119_Restore.ipsw"
           ./scripts/davinci.sh build
           ./scripts/davinci.sh system
-          ls -lh "$IOS/flashboot.apfs" "$IOS/system27-full.apfs"
+          ls -lh "$GITHUB_WORKSPACE/work/ios27/flashboot.apfs" "$GITHUB_WORKSPACE/work/ios27/system27-full.apfs" || true
           df -h /
 
       - name: Upload kernel build log
