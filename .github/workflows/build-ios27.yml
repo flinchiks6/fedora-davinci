@@ -186,12 +186,16 @@ jobs:
           mkdir -p "$HOME/.local/bin"
           if ! command -v ipsw >/dev/null 2>&1; then
             URL=$(curl -fsSL https://api.github.com/repos/blacktop/ipsw/releases/latest \
-              | grep -o '"browser_download_url": *"[^"]*linux_x86_64[^"]*\.tar\.gz"' \
-              | head -n 1 | sed 's/.*: *"//;s/"$//')
+              | grep -o '"browser_download_url": *"[^"]*"' \
+              | sed 's/.*: *"//;s/"$//' \
+              | grep -E '/ipsw_[^/]*linux_x86_64[^/]*\.tar\.gz$' | head -n 1)
+            [ -n "$URL" ] || { echo "::error title=ipsw tool::no linux x86_64 tarball found in latest blacktop/ipsw release"; exit 1; }
+            echo "ipsw asset: $URL"
             tmp=$(mktemp -d)
             curl -fsSL "$URL" -o "$tmp/ipsw.tar.gz"
             tar -xzf "$tmp/ipsw.tar.gz" -C "$tmp"
-            bin=$(find "$tmp" -maxdepth 2 -type f -name ipsw | head -n 1)
+            bin=$(find "$tmp" -type f -name ipsw | head -n 1)
+            [ -n "$bin" ] || { echo "::error title=ipsw tool::ipsw binary not found in tarball"; tar -tzf "$tmp/ipsw.tar.gz" | head -20; exit 1; }
             install -m 0755 "$bin" "$HOME/.local/bin/ipsw"
           fi
           export PATH="$HOME/.local/bin:$PATH"
