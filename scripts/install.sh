@@ -258,6 +258,17 @@ fi
 say "Шаг 8/8: сборка ядра, загрузчика и образа системы (25-60 минут)"
 if [ -d /usr/lib/llvm-20/bin ]; then
 	export XNU_CLANG_DIR=/usr/lib/llvm-20/bin
+	# mk-mesa.sh (meson) и Makefile Metal зовут llvm-ar/llvm-ranlib/llvm-strip без версии,
+	# а пакет llvm-20 кладёт их в /usr/lib/llvm-20/bin (не в PATH) — даём симлинки в ~/.local/bin
+	if [ "${DRY_RUN:-0}" != "1" ]; then
+		mkdir -p "$HOME/.local/bin"
+		for t in ar ranlib strip objdump nm objcopy; do
+			if [ -x "/usr/lib/llvm-20/bin/llvm-$t" ] && ! command -v "llvm-$t" >/dev/null 2>&1; then
+				ln -sf "/usr/lib/llvm-20/bin/llvm-$t" "$HOME/.local/bin/llvm-$t"
+			fi
+		done
+	fi
+	export PATH="$HOME/.local/bin:$PATH"
 fi
 if [ "$SKIP_BUILD" = "1" ]; then
 	warn "--skip-build: сборку пропускаю. Команда: (cd $KERNEL && scripts/davinci.sh build)"
