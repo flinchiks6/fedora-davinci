@@ -101,7 +101,7 @@ scripts/davinci.sh unpack /path/to/iPhone12,1_27.2_24B119_Restore.ipsw   # од�
 
 ## Шаг 4. Прошивки железа — со своего телефона
 
-В репозиториях их нет и чужие не подойдут. Сними со своего Mi 9T (`adb root`, Android запущен):
+В репозиториях их нет и чужие не подойдут. Сними со своего Mi 9T — либо из Android (`adb root`, либо через `su` при Magisk), либо из recovery (TWRP/OrangeFox: adb там сразу root, раздел vendor может потребовать предварительного `mount`):
 
 ```sh
 # минимум для GPU/Metal (полный список — Documentation/drivers.md в репозитории ядра):
