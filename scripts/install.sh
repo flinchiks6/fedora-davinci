@@ -263,12 +263,33 @@ elif [ -n "${XBL_EXTRACT:-}" ] && [ -d "${XBL_EXTRACT:-}" ]; then
 	# и отказывается работать в существующем каталоге — заранее не клонируем (прежний
 	# depth-1 клон установщика и ломал шаг, и давал не ту ревизию). Остатки от прошлых
 	# запусков сносим: это генерируемый клон в work/, сюда доходим, только если UEFI ещё не собран.
-	if [ -e "$MU" ]; then
-		warn "уже есть $MU — удаляю перед apply.sh (он требует отсутствующий каталог)"
+	if [ -d "$MU/Binaries/davinci" ]; then
+		echo "Mu-Silicium уже применён под davinci ($MU/Binaries/davinci есть) — apply.sh пропускаю"
+	elif [ -e "$MU" ]; then
+		warn "уже есть $MU без Binaries/davinci — удаляю перед apply.sh (он требует отсутствующий каталог)"
 		run rm -rf "$MU"
+		run bash "$BOARD/uefi/apply.sh" "$MU" "$XBL_EXTRACT"
+	else
+		run bash "$BOARD/uefi/apply.sh" "$MU" "$XBL_EXTRACT"
 	fi
-	run bash "$BOARD/uefi/apply.sh" "$MU" "$XBL_EXTRACT"
-	run_in "$MU" env PAYLOAD_BASE=0x1F8C00000 python3 build_uefi.py -d davinci -r RELEASE
+	# сборке Mu-Silicium нужны системные пакеты (setup_env.sh upstream) и pip-пакеты
+	# из его pip-requirements.txt (coloredlogs, edk2-pytool-* — без них build_uefi.py
+	# падает с ModuleNotFoundError). Ставим лениво, только когда UEFI собирается.
+	if [ "$FAMILY" = "debian" ]; then
+		# shellcheck disable=SC2086
+		run $SUDO apt-get install -y -q mono-devel nasm gcc-aarch64-linux-gnu
+	elif [ "$FAMILY" = "arch" ]; then
+		# shellcheck disable=SC2086
+		run $SUDO pacman -S --needed --noconfirm mono nasm aarch64-linux-gnu-gcc
+	else
+		warn "поставь пакеты для сборки Mu-Silicium своим пакетным менеджером: mono-devel, nasm, gcc-aarch64-linux-gnu"
+	fi
+	MUVENV="$WORK/mu-venv"
+	if [ ! -x "$MUVENV/bin/python" ]; then
+		run python3 -m venv "$MUVENV"
+	fi
+	run "$MUVENV/bin/pip" install -q -r "$MU/pip-requirements.txt"
+	run_in "$MU" env PATH="$MUVENV/bin:$PATH" CLANGPDB_AARCH64_PREFIX=aarch64-linux-gnu- PAYLOAD_BASE=0x1F8C00000 "$MUVENV/bin/python" build_uefi.py -d davinci -r RELEASE
 	run mkdir -p "$UEDIR"
 	run cp "$MU/Build/davinciPkg/RELEASE_CLANGPDB/FV/SILICIUM_UEFI.fd" "$MU/BootShim/BootShim.bin" "$UEDIR/"
 	run cp "$MU/Resources/DTBs/davinci.dtb" "$UEDIR/device-tree.dtb"
