@@ -259,7 +259,14 @@ if [ -f "$UEDIR/SILICIUM_UEFI.fd" ]; then
 	echo "UEFI уже собран: $UEDIR"
 elif [ -n "${XBL_EXTRACT:-}" ] && [ -d "${XBL_EXTRACT:-}" ]; then
 	MU="$WORK/mu-silicium"
-	[ -d "$MU/.git" ] || run git clone --depth 1 https://github.com/Project-Silicium/Mu-Silicium "$MU"
+	# apply.sh сам клонирует Mu-Silicium в $MU (полный клон + checkout BASE + подмодули)
+	# и отказывается работать в существующем каталоге — заранее не клонируем (прежний
+	# depth-1 клон установщика и ломал шаг, и давал не ту ревизию). Остатки от прошлых
+	# запусков сносим: это генерируемый клон в work/, сюда доходим, только если UEFI ещё не собран.
+	if [ -e "$MU" ]; then
+		warn "уже есть $MU — удаляю перед apply.sh (он требует отсутствующий каталог)"
+		run rm -rf "$MU"
+	fi
 	run bash "$BOARD/uefi/apply.sh" "$MU" "$XBL_EXTRACT"
 	run_in "$MU" env PAYLOAD_BASE=0x1F8C00000 python3 build_uefi.py -d davinci -r RELEASE
 	run mkdir -p "$UEDIR"
