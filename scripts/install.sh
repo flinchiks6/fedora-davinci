@@ -136,12 +136,13 @@ if [ "$FAMILY" = "arch" ]; then
 		curl unzip p7zip android-tools meson ninja openssl zlib file
 elif [ "$FAMILY" = "debian" ]; then
 	run_in "$KERNEL" ./scripts/setup-ubuntu.sh kernel loader phone
-	# setup-ubuntu.sh (kernel) не ставит три пакета, без которых сборка падает
-	# (все три проверены падениями в CI): libncurses-dev и uuid-dev нужны этапу
-	# exporthdrs ядра (kconfig conf и hostcompat.h: 'uuid/uuid.h'), python3-venv —
-	# mk-mesa.sh на этапе Metal (python3 -m venv). На Arch они уже есть в базе.
+	# setup-ubuntu.sh (kernel loader phone) не ставит пакеты, без которых сборка
+	# падает (все проверены на практике — в CI и локально): libncurses-dev и uuid-dev
+	# нужны этапу exporthdrs ядра (kconfig conf, hostcompat.h: 'uuid/uuid.h'),
+	# libssl-dev — утилите pacstrip (openssl/sha.h), python3-venv — mk-mesa.sh на
+	# этапе Metal (python3 -m venv). На Arch они уже есть в базе.
 	# shellcheck disable=SC2086
-	run $SUDO apt-get install -y -q p7zip-full uuid-dev libncurses-dev python3-venv
+	run $SUDO apt-get install -y -q p7zip-full uuid-dev libncurses-dev libssl-dev zlib1g-dev python3-venv
 fi
 
 # ---------------------------------------------------------------- theos + SDK
