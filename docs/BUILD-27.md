@@ -59,7 +59,13 @@ export XNU_CLANG_DIR=/usr/lib/llvm-20/bin
 ```sh
 git clone --depth 1 https://github.com/theos/theos ~/theos
 # SDK iPhoneOS16.5.sdk положить в ~/theos/sdks/ (или указать THEOS= / DARWIN_SDK=)
+export THEOS=~/theos DARWIN_SDK=~/theos/sdks/iPhoneOS16.5.sdk
 ```
+
+> ⚠️ Экспорт обязателен: в git-клоне theos нет каталога `toolchain/linux/iphone`
+> (тулчейн ставится отдельным инсталлятором), и без явного `THEOS` upstream
+> `kernel/env.sh` уводит поиск SDK в `darwin-renoir/build-tools/theos`, где пусто,
+> — сборка падает с `no iPhoneOS16.5.sdk at .../darwin-renoir/...`.
 
 ### Если хост — RyokuOS (immutable/atomic)
 

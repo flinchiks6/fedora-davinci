@@ -256,6 +256,12 @@ fi
 
 # ---------------------------------------------------------------- сборка ядра и системы
 say "Шаг 8/8: сборка ядра, загрузчика и образа системы (25-60 минут)"
+# theos ставим git-клоном в ~/theos, а каталога toolchain/linux/iphone в клоне нет
+# (тулчейн ставится отдельным инсталлятором theos). upstream kernel/env.sh без явно
+# заданного THEOS уводит THEOS в darwin-renoir/build-tools/theos, где SDK нет, и
+# сборка падает на "no iPhoneOS16.5.sdk at .../darwin-renoir/...". Задаём явно (как в CI).
+export THEOS="$THEOS_DIR"
+export DARWIN_SDK="$THEOS_DIR/sdks/iPhoneOS16.5.sdk"
 if [ -d /usr/lib/llvm-20/bin ]; then
 	export XNU_CLANG_DIR=/usr/lib/llvm-20/bin
 	# mk-mesa.sh (meson) и Makefile Metal зовут llvm-ar/llvm-ranlib/llvm-strip без версии,
