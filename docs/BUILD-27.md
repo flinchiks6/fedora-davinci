@@ -53,7 +53,7 @@ scripts/setup-ubuntu.sh kernel loader phone   # Ubuntu/Debian: часть про
 export XNU_CLANG_DIR=/usr/lib/llvm-20/bin
 ```
 
-Вручную доустанавливается то, что скрипт не ставит: **7z (p7zip), [ipsw](https://github.com/blacktop/ipsw), ldid, theos**.
+Вручную доустанавливается то, что скрипт не ставит: **7z (p7zip), `uuid-dev`, `libncurses-dev`, `python3-venv`, [ipsw](https://github.com/blacktop/ipsw), ldid, theos**. Последние три пакета (uuid-dev, libncurses-dev, python3-venv) upstream `setup-ubuntu.sh` не ставит, а без них сборка падает: первые два — на `exporthdrs` ядра, `python3-venv` — на создании venv в `mk-mesa.sh` (этап Metal).
 Полный список проверяет `scripts/davinci.sh check`: clang, lld, python3, make, adb, fastboot, unzip, 7z, ipsw, bison, flex, ldid — плюс theos с SDK:
 
 ```sh
