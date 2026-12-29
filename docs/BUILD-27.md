@@ -143,9 +143,191 @@ cp Resources/DTBs/davinci.dtb ../hakios-xnu-kernel-davinci/firmware/davinci/uefi
 
 ## Шаг 6. Раздел `darwin` на телефоне (24 ГиБ) — вручную и осторожно
 
-- Создаётся **тобой вручную** (upstream специально ничего для этого не автоматизирует), с полным бэкапом до этого.
-- Файл `firmware/davinci/darwin.json` (в чекауте ядра, не коммитится) называет раздел для `darwin/tools/darwin-write.py`. Формат и детали — в `darwin/tools/darwin-write.py` и `Documentation/images.md` ядра.
-- Система пишется только в этот раздел; identity образа создаётся из твоего IPSW при записи.
+Раздел создаётся **тобой вручную** (upstream специально ничего для этого не автоматизирует).
+Ниже — процедура, полностью проверенная на живом Mi 9T (davinci, 64 ГБ UFS, OrangeFox).
+Целевые параметры — из `board.dts` пакета `hakios-davinci`: запись **33** на LUN 0 (`/dev/block/sda`),
+first `9013248`, last `15304698` (блоки по 4096, 24 GiB),
+type GUID `7c3457ef-0000-11aa-aa11-00306543ecac`, unique GUID `4a311851-f8e0-4e0d-8875-8c9e3b88ad68`.
+Раздел `cust` (запись 31) **не трогать**: upstream предупреждает, что его переиспользование уводит Android в бутлуп.
+
+### 6.1. Бэкап — обязательно вне телефона
+
+Сделай полный бэкап в recovery и скопируй его на **USB-флешку или ноутбук**. Бэкап, лежащий
+внутри телефона на `/data`, будет стёрт вместе с переформатированием userdata (шаг 6.5).
+
+### 6.2. Снять GPT и посмотреть её на ноутбуке
+
+В OrangeFox `sgdisk` урезан (нет `-p`), `parted`/`blkid` нет — поэтому дампим начало и конец диска
+и разбираем на ноутбуке обычным Python:
+
+```sh
+adb shell "dd if=/dev/block/sda of=/tmp/gpt-head.bin bs=4096 count=6; dd if=/dev/block/sda of=/tmp/gpt-tail.bin bs=4096 skip=15304699 count=5; ls -l /tmp/gpt-*.bin"
+adb pull /tmp/gpt-head.bin ~/gpt-head.bin
+adb pull /tmp/gpt-tail.bin ~/gpt-tail.bin
+python3 - <<'EOF'
+import struct, uuid
+d = open('/home/flinchiks/gpt-head.bin','rb').read()
+h = 4096
+assert d[h:h+8] == b'EFI PART', 'GPT header not found'
+e_lba, n, esz = struct.unpack_from('<QII', d, h+72)
+print('entries LBA', e_lba, 'count', n, 'entry size', esz)
+for i in range(n):
+    e = d[e_lba*4096+i*esz : e_lba*4096+(i+1)*esz]
+    if e[:16] == b'\0'*16: continue
+    first, last = struct.unpack_from('<QQ', e, 32)
+    name = e[56:128].decode('utf-16-le', 'ignore').rstrip('\0')
+    print(f"{i+1:3} first={first} last={last} size_gib={(last-first+1)*4096/1073741824:.2f} type={uuid.UUID(bytes_le=e[0:16])} uniq={uuid.UUID(bytes_le=e[16:32])} name={name}")
+EOF
+```
+
+Сверяемся с ожиданиями (64 ГБ вариант): `cust` — запись 31, блоки 1524224–1786367;
+`userdata` — запись 32, начинается с 1786368 и сейчас занимает диск до конца;
+диапазон будущего `darwin` (9013248–15304698) с `cust` **не пересекается**, а хвост `userdata` нужно ужать.
+
+> ⚠️ В стоковой GPT davinci всего **32 записи**. `darwin-write.py` читает только заголовок и два блока
+> таблицы и требует `num_entries * 128 ≤ 8192`, то есть **не более 64 записей**: ставить 128 нельзя,
+> скрипт отклонит таблицу. Ставим ровно **33**.
+
+### 6.3. Собрать новую GPT на ноутбуке (телефон ещё не трогаем)
+
+Скрипт: проверяет, что блоки LBA 3–5 и хвост диска пустые, что backup-таблица совпадает с primary,
+ужимает конец `userdata` до 9013247 (сохраняя её GUID'ы), добавляет запись 33 `darwin`,
+пересчитывает CRC заголовков и таблицы. Если хоть одна проверка упадёт — файлы не запишутся.
+
+```sh
+cat > ~/fixgpt.py <<'EOF'
+import struct, uuid, binascii, os
+BS=4096; LAST=15304703; NENT=33
+def P(p): return os.path.expanduser(p)
+h=open(P('~/gpt-head.bin'),'rb').read()
+t=open(P('~/gpt-tail.bin'),'rb').read()
+assert len(h)==6*BS and len(t)==5*BS
+hdr=bytearray(h[BS:2*BS]); assert hdr[:8]==b'EFI PART'
+hs=struct.unpack_from('<I',hdr,12)[0]
+my,alt=struct.unpack_from('<QQ',hdr,24)
+fu,lu=struct.unpack_from('<QQ',hdr,40)
+elba,nent,esz=struct.unpack_from('<QII',hdr,72)
+print('primary: MyLBA',my,'Alt',alt,'FirstUsable',fu,'LastUsable',lu,'entriesLBA',elba,'num',nent,'size',esz)
+assert (my,alt,elba,nent,esz,fu)==(1,LAST,2,32,128,6)
+assert h[3*BS:6*BS]==bytes(3*BS), 'LBA3-5 NOT EMPTY - abort'
+bh_off=None
+for i in range(5):
+    if t[i*BS:i*BS+8]==b'EFI PART': bh_off=i*BS
+assert bh_off is not None
+bh=bytearray(t[bh_off:bh_off+BS])
+b_my,b_alt=struct.unpack_from('<QQ',bh,24)
+b_ents=struct.unpack_from('<Q',bh,72)[0]
+print('backup: MyLBA',b_my,'Alt',b_alt,'entriesLBA',b_ents,'num/size',struct.unpack_from('<II',bh,80))
+assert (b_my,b_alt)==(LAST,1)
+old_ent_blk=b_ents-15304699
+assert t[old_ent_blk*BS:(old_ent_blk+1)*BS]==h[2*BS:3*BS], 'backup!=primary entries'
+for i in range(5):
+    if i not in (old_ent_blk, bh_off//BS):
+        assert t[i*BS:(i+1)*BS]==bytes(BS), f'tail block {i} not empty'
+def name(e): return e[56:128].decode('utf-16-le','ignore').rstrip('\0')
+ents=[bytearray(h[2*BS+i*128:2*BS+(i+1)*128]) for i in range(nent)]
+assert name(ents[30])=='cust' and name(ents[31])=='userdata'
+assert struct.unpack_from('<QQ',ents[30],32)==(1524224,1786367)
+assert struct.unpack_from('<Q',ents[31],32)[0]==1786368
+struct.pack_into('<Q',ents[31],40,9013247)   # shrink userdata end
+e=bytearray(128)
+e[0:16]=uuid.UUID('7c3457ef-0000-11aa-aa11-00306543ecac').bytes_le
+e[16:32]=uuid.UUID('4a311851-f8e0-4e0d-8875-8c9e3b88ad68').bytes_le
+struct.pack_into('<QQ',e,32,9013248,15304698)
+e[56:68]='darwin'.encode('utf-16-le')
+ents.append(e); assert len(ents)==33
+arr=b''.join(bytes(x) for x in ents).ljust(128*128,b'\0')
+ecrc=binascii.crc32(arr[:33*128])&0xffffffff
+nh=bytearray(hdr)
+struct.pack_into('<Q',nh,48,15304698); struct.pack_into('<I',nh,80,NENT); struct.pack_into('<I',nh,88,ecrc)
+struct.pack_into('<I',nh,16,0); struct.pack_into('<I',nh,16,binascii.crc32(bytes(nh[:hs]))&0xffffffff)
+nbh=bytearray(bh)
+struct.pack_into('<QQ',nbh,40,6,15304698); struct.pack_into('<Q',nbh,72,15304699)
+struct.pack_into('<II',nbh,80,NENT,128); struct.pack_into('<I',nbh,88,ecrc)
+struct.pack_into('<I',nbh,16,0); struct.pack_into('<I',nbh,16,binascii.crc32(bytes(nbh[:hs]))&0xffffffff)
+open(P('~/gpt-head-new.bin'),'wb').write(h[0:BS]+bytes(nh)+arr)
+open(P('~/gpt-tail-new.bin'),'wb').write(arr+bytes(nbh))
+for i in (30,31,32):
+    f,l=struct.unpack_from('<QQ',ents[i],32)
+    print(i+1, name(ents[i]), f, l, f'{((l-f+1)*4096)/1073741824:.2f} GiB')
+print('GPT-NEW-OK')
+EOF
+python3 ~/fixgpt.py
+```
+
+В конце — записи 31/32/33 и `GPT-NEW-OK`. Оригинальные `gpt-head.bin`/`gpt-tail.bin` скрипт не трогает — откат всегда возможен.
+
+### 6.4. Записать GPT в телефон
+
+```sh
+adb push ~/gpt-head-new.bin /tmp/gpt-head-new.bin
+adb push ~/gpt-tail-new.bin /tmp/gpt-tail-new.bin
+adb shell "umount /data; umount /sdcard; mount | grep sda32; echo UMOUNT_DONE"
+# строк про sda32 перед UMOUNT_DONE быть не должно
+adb shell "dd if=/tmp/gpt-head-new.bin of=/dev/block/sda bs=4096 count=6"
+adb shell "dd if=/tmp/gpt-tail-new.bin of=/dev/block/sda bs=4096 seek=15304699 count=5"
+adb shell sync
+adb reboot recovery
+```
+
+После загрузки OrangeFox проверяем ноды и размеры (sysfs показывает 512-байтные секторы:
+`57815040` = ровно 7226880 блоков ужатого userdata, `50331608` = ровно 6291451 блок darwin):
+
+```sh
+adb shell "ls -l /dev/block/by-name/ | grep -E 'darwin|userdata|cust'"
+adb shell "cat /sys/block/sda/sda32/size; cat /sys/block/sda/sda33/size"
+```
+
+### 6.5. Переформатировать ужатый userdata и восстановиться
+
+`resize.f2fs` в recovery нет, а суперблок f2fs всё ещё описывает старый размер — поэтому:
+в интерфейсе OrangeFox **Wipe → Format Data → ввести `yes`**, затем **Restore** с USB-OTG,
+отметить **только Data** (system/vendor/boot не менялись). Проверка: `adb shell "df -h /data"` — размер ~28G.
+
+Учти: бэкап OrangeFox раздела Data обычно не включает `/data/media` (фото с внутренней памяти) —
+если они нужны, достань их из папки бэкапа на флешке вручную.
+
+### 6.6. `su` для `darwin-write.py` и файл `darwin.json`
+
+Скрипт записи ходит в телефон через `adb shell su -c ...`, а в OrangeFox бинарника `su` нет
+(adb-shell и так root). Кладём шим в `/sbin` — живёт только до перезагрузки recovery:
+
+```sh
+cat > /tmp/su <<'EOS'
+#!/system/bin/sh
+if [ "$1" = "-c" ]; then shift; exec /system/bin/sh -c "$*"; fi
+exec /system/bin/sh
+EOS
+adb push /tmp/su /sbin/su
+adb shell "chmod 755 /sbin/su; su -c id"   # ждём uid=0(root)
+```
+
+Файл `firmware/davinci/darwin.json` (в чекауте ядра, в git не попадает) называет раздел для
+`darwin/tools/darwin-write.py`; `node` — результат `readlink -f /dev/block/by-name/darwin` на телефоне:
+
+```json
+{
+  "lun": 0,
+  "partition": 33,
+  "first": 9013248,
+  "last": 15304698,
+  "type": "7c3457ef-0000-11aa-aa11-00306543ecac",
+  "unique": "4a311851-f8e0-4e0d-8875-8c9e3b88ad68",
+  "node": "/dev/block/sda33"
+}
+```
+
+Проверка и запись системы (телефон в recovery, USB подключён; `plan` ничего не пишет,
+сверяет GPT/sysfs/GUID'ы телефона с `darwin.json`, считает sha256 образа):
+
+```sh
+cd work/hakios-xnu-kernel-davinci
+python3 darwin/tools/darwin-write.py plan ../ios27/system27-full.apfs 0
+DARWIN_WRITE=yes python3 darwin/tools/darwin-write.py write ../ios27/system27-full.apfs 0
+```
+
+Записи — только в блоки 0..2042367 раздела (первая разрешённая ядру часть; SYSTEM_END),
+после записи скрипт перечитывает раздел и сверяет sha256 (`-- the same`). Дальше — шаг 7.
 
 ## Шаг 7. Собрать и запустить
 
