@@ -96,8 +96,8 @@ curl -LO https://updates.cdn-apple.com/2026FallFCS/22a2de9b-5ef9-44b7-9ace-62f86
 scripts/davinci.sh unpack /path/to/iPhone12,1_27.2_24B119_Restore.ipsw   # один раз
 ```
 
-Файлы Apple никуда не коммитятся — они лягут в `ios27/` в корне этого репозитория
-(переменная `IOS` у davinci.sh по умолчанию смотрит именно туда относительно чекаута ядра).
+Файлы Apple никуда не коммитятся — они лягут в `work/ios27/` рядом с чекаутом ядра:
+переменная `IOS` у davinci.sh по умолчанию — `../ios27` относительно чекаута ядра.
 
 ## Шаг 4. Прошивки железа — со своего телефона
 
@@ -108,6 +108,8 @@ scripts/davinci.sh unpack /path/to/iPhone12,1_27.2_24B119_Restore.ipsw   # од�
 #   a630_sqe.fw  a618_gmu.bin  a615_zap.mdt  a615_zap.b00..b02
 adb root
 mkdir -p firmware/davinci/fw
+# нет adb root (production-прошивка) — через su, нужен Magisk/root; для каждого файла:
+#   adb exec-out su -c "cat /vendor/firmware/<файл>" > firmware/davinci/fw/<файл>
 adb pull /vendor/firmware/a630_sqe.fw firmware/davinci/fw/
 adb pull /vendor/firmware/a618_gmu.bin firmware/davinci/fw/
 adb pull /vendor/firmware/a615_zap.mdt firmware/davinci/fw/
