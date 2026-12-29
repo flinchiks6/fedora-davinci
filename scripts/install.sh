@@ -215,12 +215,14 @@ fi
 say "Шаг 6/8: прошивки железа с твоего телефона (GPU)"
 FWDIR="$KERNEL/firmware/davinci/fw"
 GPUFW="a630_sqe.fw a618_gmu.bin a615_zap.mdt a615_zap.b00 a615_zap.b01 a615_zap.b02"
+# device — Android, recovery — OrangeFox/TWRP (adb там сразу root, тянуть можно и оттуда)
+ADB_STATE=$(adb get-state 2>/dev/null || true)
 if [ "$DRY_RUN" = "1" ]; then
 	for f in $GPUFW; do echo "[dry-run] adb pull /vendor/firmware/$f $FWDIR/"; done
 elif ! command -v adb >/dev/null 2>&1; then
 	warn "нет adb — прошивки стянешь позже вручную (docs/BUILD-27.md, шаг 4)"
-elif [ "$(adb get-state 2>/dev/null || true)" != "device" ]; then
-	warn "телефон не виден adb. Включи отладку по USB и подтверди отладку на телефоне, затем повтори шаг 6."
+elif [ "$ADB_STATE" != "device" ] && [ "$ADB_STATE" != "recovery" ]; then
+	warn "телефон не виден adb (состояние: ${ADB_STATE:-нет устройства}). В Android включи отладку по USB и подтверди её на телефоне, или оставь телефон в recovery (OrangeFox/TWRP) — прошивки стянутся и оттуда. Затем повтори шаг 6."
 	warn "Инструкция и ручная команда: docs/BUILD-27.md, шаг 4."
 else
 	mkdir -p "$FWDIR"
@@ -232,6 +234,10 @@ else
 			# shell-адб часто не может читать /vendor/firmware (права/SELinux) — через su (нужен root)
 			pulled=$((pulled + 1))
 			echo "стянул через su: $f"
+		elif [ -s "$FWDIR/$f" ]; then
+			# телефон сейчас недоступен для чтения, но файл уже стянут раньше (например, из recovery) — не трогаем
+			pulled=$((pulled + 1))
+			echo "оставляю уже стянутый файл: $f"
 		else
 			rm -f "$FWDIR/$f"
 			warn "не стянулся /vendor/firmware/$f: файла нет или нет доступа без root — проверь: adb shell ls /vendor/firmware"
