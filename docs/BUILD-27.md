@@ -123,7 +123,7 @@ adb pull /vendor/firmware/a615_zap.b02 firmware/davinci/fw/
 
 ## Шаг 5. UEFI для davinci (Mu-Silicium)
 
-Самый хитрый шаг. По [BUILDING.md](https://github.com/Pistachio-Project/hakios-davinci/blob/master/BUILDING.md)
+Самый хитрый шаг. UEFIReader — Windows-программа (C#): запускай в Windows или под Wine на Linux; нативной Linux-версии нет, а UEFITool даёт другую структуру вывода, которую `apply.sh` не примет. По [BUILDING.md](https://github.com/Pistachio-Project/hakios-davinci/blob/master/BUILDING.md)
 пакета устройства:
 
 ```sh
