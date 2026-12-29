@@ -20,7 +20,7 @@ REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WORK="$REPO/work"
 KERNEL="$WORK/hakios-xnu-kernel-davinci"
 BOARD="$WORK/hakios-davinci"
-IOS_DIR="$REPO/ios27"
+IOS_DIR="$WORK/ios27"   # davinci.sh: ../ios27 относительно чекаута ядра, т.е. work/ios27
 IPSW_NAME="iPhone12,1_27.2_24B119_Restore.ipsw"
 IPSW_URL="https://updates.cdn-apple.com/2026FallFCS/22a2de9b-5ef9-44b7-9ace-62f861167fd8/$IPSW_NAME"
 IPSW_FILE="$WORK/$IPSW_NAME"
@@ -226,16 +226,22 @@ else
 	mkdir -p "$FWDIR"
 	pulled=0
 	for f in $GPUFW; do
-		if adb shell "test -f /vendor/firmware/$f" 2>/dev/null; then
-			adb pull "/vendor/firmware/$f" "$FWDIR/$f" >/dev/null
+		if adb shell "test -f /vendor/firmware/$f" 2>/dev/null && adb pull "/vendor/firmware/$f" "$FWDIR/$f" >/dev/null 2>&1 && [ -s "$FWDIR/$f" ]; then
 			pulled=$((pulled + 1))
+		elif adb exec-out su -c "cat /vendor/firmware/$f" > "$FWDIR/$f" 2>/dev/null && [ -s "$FWDIR/$f" ]; then
+			# shell-адб часто не может читать /vendor/firmware (права/SELinux) — через su (нужен root)
+			pulled=$((pulled + 1))
+			echo "стянул через su: $f"
 		else
-			warn "на телефоне нет /vendor/firmware/$f — ищи: adb shell find /vendor/firmware -name $f"
+			rm -f "$FWDIR/$f"
+			warn "не стянулся /vendor/firmware/$f: файла нет или нет доступа без root — проверь: adb shell ls /vendor/firmware"
 		fi
 	done
 	cfg=$(adb shell "find /vendor/firmware -name 'goodix*cfg*.bin' 2>/dev/null | head -n 1" | tr -d '\r' || true)
+	[ -n "${cfg:-}" ] || cfg=$(adb exec-out su -c "find /vendor/firmware -name 'goodix*cfg*.bin' 2>/dev/null | head -n 1" 2>/dev/null | tr -d '\r' || true)
 	if [ -n "${cfg:-}" ]; then
-		adb pull "$cfg" "$FWDIR/$(basename "$cfg")" >/dev/null && echo "стянул конфиг тача: $cfg"
+		adb pull "$cfg" "$FWDIR/$(basename "$cfg")" >/dev/null 2>&1 || adb exec-out su -c "cat $cfg" > "$FWDIR/$(basename "$cfg")" 2>/dev/null
+		echo "стянул конфиг тача: $cfg"
 	fi
 	echo "прошивок получено: $pulled из 6 (GPU)"
 fi

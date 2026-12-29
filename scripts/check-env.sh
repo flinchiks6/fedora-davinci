@@ -4,7 +4,7 @@
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 WORK="$REPO/work"
 KERNEL="$WORK/hakios-xnu-kernel-davinci"
-IOS="$REPO/ios27"
+IOS="$REPO/work/ios27"
 FAIL=0
 
 ok()   { echo "OK   $*"; }
