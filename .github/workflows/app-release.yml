@@ -60,6 +60,8 @@ jobs:
           tagName: ${{ inputs.tag }}
           releaseName: "mi9t-hackios app ${{ inputs.tag }}"
           releaseBody: "Десктопный установщик mi9t-hackios (iOS 27 на Xiaomi Mi 9T). Linux — .deb/.AppImage, Windows — .msi/.exe (нужен WSL2 с Ubuntu). Запуск помощника: ./scripts/install.sh --prebuilt всё равно скачает готовые ядро/загрузчик/Metal из релиза."
-          releaseDraft: true
+          # Сразу публикация: черновики дважды расщеплялись на два объекта с одним тегом.
+          # По очереди (max-parallel: 1) первая платформа публикует релиз, вторая дополняет ассеты.
+          releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
