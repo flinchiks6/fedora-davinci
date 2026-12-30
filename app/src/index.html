@@ -237,7 +237,8 @@ details.adv summary::-webkit-details-marker { display: none; }
     <h1>Телефон и компьютер</h1>
     <p class="lead">Приложение больше не собирает iOS. Оно прошивает <b>готовый PC-архив</b>
     с компьютера по adb/fastboot и так же восстанавливает Android из папки бэкапов разделов.
-    Сам архив собирается один раз скриптом <code>./scripts/make-pc-package.sh</code>.</p>
+    Сам архив собираем и публикуем мы по публичной ссылке (шаг 2): человек только скачивает его,
+    кладёт куда надо — и программа всё делает сама. Собирать iOS или архив пользователю не нужно.</p>
     <div class="wsl-box" id="wslBox" hidden>
       <b>Windows: среда Linux одной кнопкой</b>
       <p>Командам приложения нужен Linux (adb/fastboot и shell). Приложение само поставит Ubuntu внутрь Windows — тебе останется один раз придумать пароль пользователя Linux в открывшемся окне.</p>
@@ -269,11 +270,14 @@ details.adv summary::-webkit-details-marker { display: none; }
   <section class="card step-panel" data-panel="2" hidden>
     <div class="kicker">Шаг 2 из 5 · Архив и бэкап</div>
     <h1>Готовый архив и бэкапы разделов</h1>
-    <p class="lead">Укажи PC-архив: каталог <code>HackiOS-davinci-pc</code> или его <code>.tar</code>/<code>.zip</code>
-    (создаётся <code>./scripts/make-pc-package.sh --tar</code>). Приложение только проверит манифест и
-    контрольные суммы — собирать iOS оно не будет. Затем снимет бэкапы ключевых разделов в отдельную папку:
+    <p class="lead">Архив собираем и публикуем мы. Человеку нужно только скачать его по публичной ссылке
+    (кнопка ниже сама скачает в <code>work/pc-flash/downloads/</code>) или положить файл самому и указать путь.
+    Приложение распакует архив, проверит манифест и контрольные суммы и само прошьёт телефон с ПК —
+    собирать iOS или архив пользователю не нужно. Затем снимет бэкапы ключевых разделов в отдельную папку:
     из неё потом делается восстановление.</p>
-    <label class="field"><span>PC-архив или папка пакета</span><input id="pkgPath" type="text" value="~/mi9t-hackios/work/pc-flash/HackiOS-davinci-pc" spellcheck="false"></label>
+    <label class="field"><span>Публичная ссылка на архив (.tar/.zip)</span><input id="pkgUrl" type="text" placeholder="https://…/HackiOS-davinci-pc.tar" spellcheck="false"></label>
+    <div class="row"><button class="btn btn-ghost" id="btnPkgDownload">Скачать архив по ссылке и проверить</button></div>
+    <label class="field"><span>PC-архив или папка пакета (локально)</span><input id="pkgPath" type="text" value="~/mi9t-hackios/work/pc-flash/HackiOS-davinci-pc" spellcheck="false"></label>
     <label class="field"><span>Папка бэкапов разделов</span><input id="backupPath" type="text" value="~/mi9t-hackios/work/backups" spellcheck="false"></label>
     <div class="st-row">
       <span class="st-dot" id="dotPkg"></span>
@@ -292,10 +296,10 @@ details.adv summary::-webkit-details-marker { display: none; }
     </ul>
     <button class="btn btn-next" id="btnNext2" hidden>Дальше: прошивка с ПК →</button>
     <details class="adv">
-      <summary>Как сделать архив (один раз, не в приложении)</summary>
-      <p class="hint"><code>./scripts/persistent.sh --img-only …</code> и сборка системы — как раньше (скриптами, не этим приложением), затем:</p>
+      <summary>Для maintainers: как мы собираем и публикуем архив</summary>
+      <p class="hint">Образы собираем мы скриптами вне приложения (<code>persistent.sh --img-only …</code>, сборка системы), затем:</p>
       <p class="hint"><code>./scripts/make-pc-package.sh --tar</code><br>
-      Результат: <code>work/pc-flash/HackiOS-davinci-pc.tar</code> — boot.img, system.apfs, stock-boot.img, GPT-файлы, sha256sums.txt и manifest.txt.</p>
+      Результат: <code>work/pc-flash/HackiOS-davinci-pc.tar</code> — boot.img, system.apfs, stock-boot.img, GPT-файлы, sha256sums.txt и manifest.txt. Этот файл публикуется публичной ссылкой (релиз-ассет); пользователи его только скачивают — кнопкой выше или вручную в <code>work/pc-flash/downloads/</code>.</p>
     </details>
   </section>
 
@@ -488,6 +492,7 @@ details.adv summary::-webkit-details-marker { display: none; }
   const DEMO_LOGS = {
     adb: ["[demo] adb: телефон найден (recovery)", "[demo] устройство: davinci"],
     pkgcheck: ["[demo] распаковываю архив…", "[demo] boot.img: OK", "[demo] system.apfs: OK", "[demo] gpt-head-new.bin: OK", "PACKAGE_OK"],
+    download: ["[demo] скачиваю архив по публичной ссылке…", "[demo] файл сохранён в work/pc-flash/downloads/", "[demo] проверяю архив: boot.img OK, system.apfs OK"],
     backup: ["[demo] снимаю GPT и ключевые разделы с телефона…", "[demo] boot.img, recovery.img, dtbo.img, vbmeta.img сохранены", "[demo] sha256sums.txt записан, latest обновлён"],
     planflash: ["[demo] проверяю пакет, бэкапы и текущую GPT…", "[demo] GPT: стоковая — разметку применю при прошивке", "OK: план прошивки готов."],
     flash: ["[demo] заливаю файлы пакета в /data/media/0/hackios-pc…", "[demo] применяю разметку GPT (33 записи) и перезагружаю recovery…", "[demo] записываю boot.img…", "[demo] записываю system.apfs в darwin (несколько минут)…", "[demo] сверяю хеши после записи…", "OK: iOS прошита с ПК. Дальше — Reboot System."],
@@ -702,7 +707,7 @@ details.adv summary::-webkit-details-marker { display: none; }
     logOut(out);
     const m = out.match(/PACKAGE_OK=(.+)/);
     if (!m) {
-      logLine("Архив не прошёл проверку. Нужен каталог HackiOS-davinci-pc или архив от make-pc-package.sh: boot.img, system.apfs, sha256sums.txt.", "ln-err");
+      logLine("Архив не прошёл проверку. Нужен скачанный HackiOS-davinci-pc.tar/.zip или каталог HackiOS-davinci-pc: boot.img, system.apfs, sha256sums.txt.", "ln-err");
       openLogOnError();
       return false;
     }
@@ -713,6 +718,33 @@ details.adv summary::-webkit-details-marker { display: none; }
     return true;
   }
   $("#btnPkgCheck").addEventListener("click", checkPackage);
+
+  async function downloadPackage() {
+    if (busy) { logLine("подожди: предыдущее действие ещё выполняется", "ln-err"); return false; }
+    const url = $("#pkgUrl").value.trim();
+    if (DEMO) {
+      await fakeRun(DEMO_LOGS.download);
+      flags.pkg = true; save(); applyGates();
+      logLine("OK: архив скачан по ссылке и проверен (демо).", "ln-ok");
+      return true;
+    }
+    if (!url) {
+      logLine("Вставь публичную прямую ссылку на архив HackiOS-davinci-pc.tar/.zip — её публикуем мы в релизе. Или скачай файл сам в work/pc-flash/downloads/ и укажи локальный путь в поле ниже.", "ln-err");
+      openLogOnError();
+      return false;
+    }
+    let base = url.split("?")[0].split("#")[0].split("/").filter(Boolean).pop() || "HackiOS-davinci-pc.tar";
+    if (!/\.(tar(\..*)?|tgz|zip)$/i.test(base)) base += ".tar";
+    base = base.replace(/[^A-Za-z0-9._-]/g, "_");
+    const dlDir = repo() + "/work/pc-flash/downloads";
+    const dlPath = dlDir + "/" + base;
+    const script = "mkdir -p " + shPath(dlDir) + "; DL=" + shPath(dlPath) + "; URL=" + sq(url) + "; echo downloading $URL; if command -v curl >/dev/null 2>&1; then curl -L --fail --progress-bar -o $DL $URL; else wget -O $DL $URL; fi; ls -lh $DL";
+    if (!await runShell(script, "скачиваю архив по ссылке", "download")) return false;
+    $("#pkgPath").value = dlPath;
+    PKG_CACHE = "";
+    return await checkPackage();
+  }
+  $("#btnPkgDownload").addEventListener("click", downloadPackage);
 
   async function pkgHash(name) {
     const script = resolvePkgShell() + " && awk -v n=" + sq(name) + " '$2==n{print $1}' \"$PKG/sha256sums.txt\"";
@@ -883,7 +915,7 @@ details.adv summary::-webkit-details-marker { display: none; }
       return false;
     }
     if (state === "none" && !/sda33/.test(parts)) {
-      logLine("В пакете нет разметки GPT, а раздела darwin на телефоне нет. Пересобери пакет с дампами GPT (make-pc-package.sh) или создай раздел по гайду.", "ln-err");
+      logLine("В пакете нет разметки GPT, а раздела darwin на телефоне нет. Скачай пакет с разметкой GPT по публичной ссылке или создай раздел по гайду.", "ln-err");
       openLogOnError();
       flags.planFlash = false; save(); applyGates();
       return false;
