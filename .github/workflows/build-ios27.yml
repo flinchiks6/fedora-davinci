@@ -146,6 +146,14 @@ jobs:
         working-directory: work/hakios-xnu-kernel-davinci
         run: ./tools/device.py add davinci --from https://github.com/Pistachio-Project/hakios-davinci
 
+      # resident-payload loader (наш патч): нужен persistent-загрузке без ПК
+      # (md0=flashboot резидентно, md1=root26). Без него loader entry "resident"
+      # игнорирует — persistent/zip-образ уходит в панику launchd errno 2.
+      - name: Apply Hakios loader resident patch
+        if: inputs.mode == 'kernel' || inputs.mode == 'prebuilt'
+        shell: bash
+        run: git -C work/hakios-xnu-kernel-davinci apply "$GITHUB_WORKSPACE/patches/hakios-loader-resident-payload.patch"
+
       - name: Build Darwin 27 kernel (davinci)
         if: inputs.mode == 'kernel' || inputs.mode == 'prebuilt'
         shell: bash

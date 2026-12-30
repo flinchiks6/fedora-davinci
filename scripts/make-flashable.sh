@@ -10,6 +10,8 @@
 #   ./scripts/make-flashable.sh --system=FILE      какой system-образ класть (например, собранный с --jb)
 #   ./scripts/make-flashable.sh --stock-boot=FILE  стоковый boot.img для Restore-zip вручную
 #   ./scripts/make-flashable.sh --no-restore       без Restore-zip
+#   ./scripts/make-flashable.sh --compress         сжимать payload'ы DEFLATED: zip намного
+#                                                  меньше (для раздачи файлом), TWRP читает потоком
 #   ./scripts/make-flashable.sh --out=DIR          куда класть zip'ы (по умолчанию work/flashable)
 #   ./scripts/make-flashable.sh --dry-run          только план
 #
@@ -35,10 +37,12 @@ SYSTEM_IMG=""
 STOCK_BOOT=""
 OUT_DIR="$WORK/flashable"
 NO_RESTORE=0
+COMPRESS=0
 for a in "$@"; do
 	case "$a" in
 	--dry-run) DRY_RUN=1 ;;
 	--no-restore) NO_RESTORE=1 ;;
+	--compress) COMPRESS=1 ;;
 	--boot-img=*) BOOT_IMG="${a#--boot-img=}" ;;
 	--system=*) SYSTEM_IMG="${a#--system=}" ;;
 	--stock-boot=*) STOCK_BOOT="${a#--stock-boot=}" ;;
@@ -232,9 +236,10 @@ EOS2
 pack_zip() {
 	# $1 staging-каталог с META-INF (и README), $2 выходной zip, $3... пары "исходник:имяВzip"
 	local stage=$1 out=$2; shift 2
-	python3 - "$stage" "$out" "$@" <<'PY'
+	PACK_COMPRESS="$COMPRESS" python3 - "$stage" "$out" "$@" <<'PY'
 import os, sys, zipfile
 stage, out = sys.argv[1], sys.argv[2]
+ct = zipfile.ZIP_DEFLATED if os.environ.get('PACK_COMPRESS') == '1' else zipfile.ZIP_STORED
 with zipfile.ZipFile(out, 'w') as z:
     for root, dirs, files in os.walk(stage):
         for name in files:
@@ -242,7 +247,7 @@ with zipfile.ZipFile(out, 'w') as z:
             z.write(p, os.path.relpath(p, stage), compress_type=zipfile.ZIP_DEFLATED)
     for pair in sys.argv[3:]:
         src, arc = pair.rsplit(':', 1)
-        z.write(src, arc, compress_type=zipfile.ZIP_STORED)
+        z.write(src, arc, compress_type=ct)
 PY
 }
 
