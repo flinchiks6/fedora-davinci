@@ -86,9 +86,44 @@ fn host_info() -> String {
     }
 }
 
+/// Команда оболочки самого хоста (не WSL): Windows — cmd, Linux — bash.
+/// Нужно для первичной настройки Windows: проверить/поставить WSL2.
+#[tauri::command]
+async fn run_native(script: String) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = Command::new("cmd");
+        c.args(["/C", &script]);
+        c
+    };
+    #[cfg(not(target_os = "windows"))]
+    let mut cmd = {
+        let mut c = Command::new("bash");
+        c.args(["-lc", &script]);
+        c
+    };
+    let out = cmd.output().map_err(|e| e.to_string())?;
+    let mut s = String::from_utf8_lossy(&out.stdout).to_string();
+    s.push_str(&String::from_utf8_lossy(&out.stderr));
+    Ok(s)
+}
+
+/// Состояние WSL на Windows («установлена ли Ubuntu»). На Linux — заглушка.
+#[tauri::command]
+async fn wsl_status() -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        run_native("wsl --status 2>&1 & wsl -l -q 2>&1".to_string()).await
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok("linux".to_string())
+    }
+}
+
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![run_shell, run_shell_capture, host_info])
+        .invoke_handler(tauri::generate_handler![run_shell, run_shell_capture, host_info, run_native, wsl_status])
         .run(tauri::generate_context!())
         .expect("ошибка запуска приложения mi9t-hackios");
 }
