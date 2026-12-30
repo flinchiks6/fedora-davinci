@@ -25,9 +25,15 @@ on:
         options:
           - kernel
           - full
+          - prebuilt
+      tag:
+        description: "Тег релиза для prebuilt (пусто = prebuilt-ДАТА-номер запуска)"
+        type: string
+        default: ""
+        required: false
 
 permissions:
-  contents: read
+  contents: write # нужно только режиму prebuilt (публикация GitHub Release); остальные режимы ничего не пишут
 
 concurrency:
   group: build-ios27-${{ inputs.mode }}
@@ -133,15 +139,15 @@ jobs:
           fi
           ls "$THEOS_DIR/sdks/iPhoneOS16.5.sdk" | head
 
-      # --- Режим kernel: только ядро + загрузчик ---
+      # --- Режимы kernel/prebuilt: ядро + загрузчик ---
       - name: Fetch davinci board package into kernel tree
-        if: inputs.mode == 'kernel'
+        if: inputs.mode == 'kernel' || inputs.mode == 'prebuilt'
         shell: bash
         working-directory: work/hakios-xnu-kernel-davinci
         run: ./tools/device.py add davinci --from https://github.com/Pistachio-Project/hakios-davinci
 
       - name: Build Darwin 27 kernel (davinci)
-        if: inputs.mode == 'kernel'
+        if: inputs.mode == 'kernel' || inputs.mode == 'prebuilt'
         shell: bash
         working-directory: work/hakios-xnu-kernel-davinci
         env:
@@ -171,7 +177,7 @@ jobs:
           fi
 
       - name: Build davinci loader
-        if: inputs.mode == 'kernel'
+        if: inputs.mode == 'kernel' || inputs.mode == 'prebuilt'
         shell: bash
         working-directory: work/hakios-xnu-kernel-davinci
         env:
@@ -186,6 +192,78 @@ jobs:
             find build arch/arm64/boot -type f \( -name '*.efi' -o -name '*.img' -o -name 'kernel*' \) 2>/dev/null | head -80
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # --- Режим prebuilt: Metal + упаковка готовых файлов в GitHub Release ---
+      # Только открытые компоненты: ядро (Apple XNU, BSD), загрузчик Hakios,
+      # Metal-плагин (Hakios + Mesa). Файлов из IPSW здесь нет и быть не может:
+      # образы системы каждый собирает локально из своей копии iOS.
+      - name: Build Metal plug-in (davinci, prebuilt)
+        if: inputs.mode == 'prebuilt'
+        shell: bash
+        working-directory: work/hakios-xnu-kernel-davinci
+        env:
+          THEOS: /home/runner/theos
+          DARWIN_SDK: /home/runner/theos/sdks/iPhoneOS16.5.sdk
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/work/ios27/obj" "$HOME/.local/bin"
+          export PATH="$HOME/.local/bin:$PATH"
+          # metal.sh подписывает плагин релизным ldid (в git-клоне theos тулчейна нет);
+          # шаг установки ldid ниже — только для режима full и идёт позже, поэтому здесь свой.
+          if ! command -v ldid >/dev/null 2>&1; then
+            LTAG=$(curl -fsSI -o /dev/null -w '%{url_effective}' https://github.com/ProcursusTeam/ldid/releases/latest 2>/dev/null | sed 's|.*/||' || true)
+            [ -n "$LTAG" ] || { echo "::error title=ldid::cannot resolve ldid release tag"; exit 1; }
+            curl -fsSL --retry 3 "https://github.com/ProcursusTeam/ldid/releases/download/$LTAG/ldid_linux_x86_64" -o "$HOME/.local/bin/ldid"
+            chmod +x "$HOME/.local/bin/ldid"
+          fi
+          if [ -d /usr/lib/llvm-20/bin ]; then export XNU_CLANG_DIR=/usr/lib/llvm-20/bin; fi
+          HAKIOS_METAL_CHIP=618 HAKIOS_METAL_TARGET=out/ios/libhakios-metal.a DARWIN_LLD=1 bash darwin/userland/metal.sh
+
+      - name: Collect prebuilt assets
+        if: inputs.mode == 'prebuilt'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          K=$(find work/xnu-12377-hakios/BUILD/obj -name 'mach.development.bcm2837' | head -n 1)
+          [ -n "$K" ] && [ -f "$K" ]
+          cp "$K" dist/mach.development.bcm2837
+          cp work/hakios-xnu-kernel-davinci/arch/arm64/boot/loader-davinci.efi dist/
+          cp work/ios27/obj/HakiosMetal dist/
+          cat > dist/README-PREBUILT.txt <<'EOF'
+          mi9t-hackios prebuilt — ядро Darwin 27 (davinci), загрузчик Hakios, Metal-плагин.
+          Использование: ./scripts/install.sh --prebuilt (скачает этот архив сам и разложит по местам).
+
+          Лицензии и происхождение:
+          - mach.development.bcm2837 и loader-davinci.efi собраны CI из
+            Pistachio-Project/hakios-xnu-kernel-davinci (ветка davinci).
+            XNU распространяется Apple под BSD-like лицензией (см. исходники).
+          - HakiosMetal: Hakios + Mesa freedreno (MIT).
+          - Файлов прошивки Apple (IPSW) здесь НЕТ: образы системы собираются
+            локально из вашей собственной копии iOS 27.2.
+          - Прошивок Qualcomm здесь НЕТ: они стягиваются с вашего телефона (шаг 6 установщика).
+          EOF
+          (cd dist && sha256sum mach.development.bcm2837 loader-davinci.efi HakiosMetal > SHA256SUMS)
+          tar -czf davinci-prebuilt.tar.gz -C dist mach.development.bcm2837 loader-davinci.efi HakiosMetal README-PREBUILT.txt SHA256SUMS
+          ls -lh davinci-prebuilt.tar.gz
+          cat dist/SHA256SUMS
+
+      - name: Publish GitHub Release (prebuilt)
+        if: inputs.mode == 'prebuilt'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_IN: ${{ inputs.tag }}
+        run: |
+          TAG="${TAG_IN:-prebuilt-$(date +%Y%m%d)-${{ github.run_number }}}"
+          echo "tag: $TAG"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" davinci-prebuilt.tar.gz --clobber
+          else
+            gh release create "$TAG" davinci-prebuilt.tar.gz \
+              --title "Prebuilt davinci: ядро, загрузчик, Metal ($TAG)" \
+              --notes "Предсобранные ядро/загрузчик/Metal для ./scripts/install.sh --prebuilt. Файлов из IPSW здесь нет: образы системы собираются локально из вашей копии iOS 27.2. Детали и лицензии — README-PREBUILT.txt внутри архива."
+          fi
+          echo "release: https://github.com/${{ github.repository }}/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
 
       # --- Режим full: IPSW + davinci.sh build/system ---
       - name: Install ipsw tool

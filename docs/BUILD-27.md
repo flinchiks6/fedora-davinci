@@ -331,6 +331,13 @@ DARWIN_WRITE=yes python3 darwin/tools/darwin-write.py write ../ios27/system27-fu
 
 ## Шаг 7. Собрать и запустить
 
+Быстрый путь без компиляции ядра и Metal: `./scripts/install.sh --prebuilt` скачивает готовые
+ядро, загрузчик и Metal-плагин из GitHub Release этого репозитория (сборка CI, режим `prebuilt`
+в workflow; в архиве `davinci-prebuilt.tar.gz` лежат файлы и `SHA256SUMS`, установщик их проверяет).
+Файлов из IPSW в релизе нет: образы по-прежнему собираются локально из твоей копии iOS 27.2
+(шаг 5 установщик качает сам с серверов Apple). UEFI предсборкой не покрыт — ему нужен xbl твоего
+телефона (шаг 5), собирается локально один раз.
+
 ```sh
 scripts/davinci.sh check     # скажет, если чего-то не хватает на шагах 2–6
 scripts/davinci.sh build     # ядро, загрузчик, Metal-библиотека, малый образ (первый раз долго)

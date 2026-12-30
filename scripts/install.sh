@@ -4,6 +4,8 @@
 #   ./scripts/install.sh                     всё по порядку: зависимости, скачивание, сборка
 #   ./scripts/install.sh --dry-run           только печатать команды, ничего не делать
 #   ./scripts/install.sh --skip-build        остановиться перед сборкой ядра
+#   ./scripts/install.sh --prebuilt          готовые ядро/загрузчик/Metal из релиза репозитория
+#                                            (IPSW и образы всё равно собираются из твоей копии iOS)
 #   ./scripts/install.sh --ipsw-file FILE    использовать уже скачанный IPSW
 #   XBL_EXTRACT=/path/dir ./scripts/install.sh   заодно собрать UEFI (нужен вывод UEFIReader по xbl)
 #
@@ -30,11 +32,13 @@ SUDO=""
 
 DRY_RUN=${DRY_RUN:-0}
 SKIP_BUILD=0
+PREBUILT=${PREBUILT:-0}
 ORIG_ARGS=("$@")
 for a in "$@"; do
 	case "$a" in
 	--dry-run) DRY_RUN=1 ;;
 	--skip-build) SKIP_BUILD=1 ;;
+	--prebuilt) PREBUILT=1 ;;
 	--ipsw-file) ;;
 	--help | -h)
 		sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -323,6 +327,71 @@ if [ -d /usr/lib/llvm-20/bin ]; then
 fi
 if [ "$SKIP_BUILD" = "1" ]; then
 	warn "--skip-build: сборку пропускаю. Команда: (cd $KERNEL && scripts/davinci.sh build)"
+elif [ "$PREBUILT" = "1" ]; then
+	# Быстрый путь: ядро, загрузчик и Metal-плагин — готовым релизом репозитория
+	# (собраны CI из открытых исходников: XNU BSD, Metal — Hakios/Mesa).
+	# Образы из IPSW (inj26/strip/root26/system) собираются локально как обычно:
+	# файлов Apple в релизе нет и быть не может.
+	say "prebuilt: качаю готовые ядро, загрузчик и Metal из релиза..."
+	PB_TAR="$WORK/davinci-prebuilt.tar.gz"; PB_OK=1
+	if [ -n "${PREBUILT_TAG:-}" ]; then
+		PB_URL="https://github.com/flinchiks6/mi9t-hackios/releases/download/$PREBUILT_TAG/davinci-prebuilt.tar.gz"
+	else
+		PB_URL="https://github.com/flinchiks6/mi9t-hackios/releases/latest/download/davinci-prebuilt.tar.gz"
+	fi
+	if ! run curl -fsSL -o "$PB_TAR" "$PB_URL"; then PB_OK=0; fi
+	if [ "$PB_OK" = "1" ] && [ "$DRY_RUN" != "1" ]; then
+		PB_TMP=$(mktemp -d)
+		tar -xzf "$PB_TAR" -C "$PB_TMP" || PB_OK=0
+		if [ "$PB_OK" = "1" ]; then
+			for f in mach.development.bcm2837 loader-davinci.efi HakiosMetal; do
+				[ -f "$PB_TMP/$f" ] || PB_OK=0
+			done
+		fi
+		if [ "$PB_OK" = "1" ] && [ -f "$PB_TMP/SHA256SUMS" ]; then
+			(cd "$PB_TMP" && sha256sum -c SHA256SUMS >/dev/null) || die "prebuilt: SHA256SUMS не сошёлся — релиз битый или подменён, остановился"
+		fi
+		if [ "$PB_OK" = "1" ]; then
+			mkdir -p "$WORK/xnu-12377-hakios/BUILD/obj" "$KERNEL/arch/arm64/boot" "$IOS_DIR/obj"
+			install -m 0644 "$PB_TMP/mach.development.bcm2837" "$WORK/xnu-12377-hakios/BUILD/obj/mach.development.bcm2837"
+			install -m 0644 "$PB_TMP/loader-davinci.efi" "$KERNEL/arch/arm64/boot/loader-davinci.efi"
+			install -m 0644 "$PB_TMP/HakiosMetal" "$IOS_DIR/obj/HakiosMetal"
+			echo "prebuilt установлен: ядро, loader-davinci.efi, HakiosMetal — компиляции ядра и Metal пропущены"
+		fi
+		rm -rf "$PB_TMP"
+	fi
+	if [ "$PB_OK" != "1" ]; then
+		warn "prebuilt не скачался (релиз ещё не опубликован?) — собираю из исходников как обычно"
+		run_in "$KERNEL" ./scripts/davinci.sh build
+	else
+		# Пакет устройства (board() в davinci.sh) — нужен bench/root26
+		if [ ! -f "$KERNEL/arch/arm64/boot/dts/davinci/board.dts" ]; then
+			run_in "$KERNEL" ./tools/device.py add davinci --from https://github.com/Pistachio-Project/hakios-davinci
+		fi
+		# strip_cache из davinci.sh — копия логики (dyld cache без PAC, один раз на IPSW)
+		if [ ! -f "$IOS_DIR/dyld-strip/.done" ]; then
+			say "prebuilt: strip dyld shared cache (один раз)"
+			if [ "$DRY_RUN" = "1" ]; then
+				echo "[dry-run] pacstrip cache + fips26 check"
+			else
+				(
+					cd "$KERNEL"
+					cc -O2 -o arch/arm64/tools/pacstrip arch/arm64/tools/pacstrip.c -lcrypto
+					rm -rf "$IOS_DIR/dyld-strip"; mkdir -p "$IOS_DIR/dyld-strip"
+					c=()
+					for f in "$IOS_DIR"/dyld/dyld_shared_cache_arm64e{,.[0-9]*}; do
+						case "$f" in *.symbols | *.atlas | *.map) ;; *) [ -f "$f" ] && c+=("$f") ;; esac
+					done
+					arch/arm64/tools/pacstrip cache "$IOS_DIR/dyld-strip" "${c[@]}"
+					python3 darwin/tools/fips26.py "$IOS_DIR/dyld-strip" AE2C707EB9149A03BA76C9B332CA5C2FBF758191271C221E28EACA40D8065C18 F0BBB5196E13FC74FEF80014965B915B0882AD557535BCAA07E34BA4959771D1
+					touch "$IOS_DIR/dyld-strip/.done"
+				)
+			fi
+		fi
+		run_in "$KERNEL" bash darwin/userland/inj26.sh
+		run_in "$KERNEL" env BOARD=davinci EDRSERVER=1 bash darwin/userland/root26-darwin.sh
+	fi
+	run_in "$KERNEL" ./scripts/davinci.sh system
 else
 	run_in "$KERNEL" ./scripts/davinci.sh build
 	run_in "$KERNEL" ./scripts/davinci.sh system
