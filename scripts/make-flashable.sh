@@ -10,8 +10,11 @@
 #   ./scripts/make-flashable.sh --system=FILE      какой system-образ класть (например, собранный с --jb)
 #   ./scripts/make-flashable.sh --stock-boot=FILE  стоковый boot.img для Restore-zip вручную
 #   ./scripts/make-flashable.sh --no-restore       без Restore-zip
-#   ./scripts/make-flashable.sh --compress         сжимать payload'ы DEFLATED: zip намного
-#                                                  меньше (для раздачи файлом), TWRP читает потоком
+#   ./scripts/make-flashable.sh --compress         сжимать boot.img в zip (DEFLATED).
+#                                                  Образ системы system.apfs с недавних пор лежит
+#                                                  ОТДЕЛЬНЫМ файлом рядом с zip: busybox-unzip
+#                                                  в рекавери не дочитывает ZIP64-образы >4 ГБ
+#                                                  (проверено на OrangeFox по recovery.log).
 #   ./scripts/make-flashable.sh --with-gpt         дополнительно выписывает отдельные zip'ы
 #                                                  разметки (Partition/RestoreGPT) — по умолчанию
 #                                                  разметка ВШИТА в install/restore zip'ы (если есть
@@ -184,7 +187,15 @@ entry_hash() {
 	[ "$H" = "$(expect_hash "$1")" ] || abort "хеш $1 в zip не сходится со списком — повреждён или не читается целиком (проверь копию zip на носителе)"
 }
 entry_hash boot.img
-entry_hash system.apfs
+ZIPDIR=$(dirname "$ZIPFILE")
+SYS_SRC=""
+if [ -f "$ZIPDIR/system.apfs" ]; then
+	SYS_SRC="$ZIPDIR/system.apfs"
+	H=$(sha256sum "$SYS_SRC" 2>/dev/null | cut -d' ' -f1)
+	[ "$H" = "$(expect_hash system.apfs)" ] || abort "хеш файла system.apfs рядом с zip не сходится со списком — файл повреждён, перекинь заново"
+else
+	entry_hash system.apfs
+fi
 GPT_CHANGED=0
 if unzip -l "$ZIPFILE" 2>/dev/null | grep -q "gpt-head-new.bin"; then
 	entry_hash gpt-head-new.bin
@@ -241,7 +252,7 @@ ui_print "прошиваю boot ($BOOTPART)..."
 unzip -p "$ZIPFILE" boot.img | dd of="$BYNAME/$BOOTPART" bs=4M 2>/dev/null || abort "запись boot не удалась"
 sync
 verify_dev "$BYNAME/$BOOTPART" boot.img "$(entry_size boot.img)"
-BSIZE=$(entry_size system.apfs)
+if [ -n "$SYS_SRC" ]; then BSIZE=$(stat -c %s "$SYS_SRC" 2>/dev/null); else BSIZE=$(entry_size system.apfs); fi
 case "$BSIZE" in ''|*[!0-9]*) abort "не могу узнать размер system.apfs в zip";; esac
 HAVE=$(blockdev --getsize64 "$DARWIN" 2>/dev/null)
 case "$HAVE" in
@@ -249,7 +260,11 @@ case "$HAVE" in
 *) [ "$HAVE" -ge "$BSIZE" ] || abort "раздел darwin ($HAVE байт) меньше system.apfs ($BSIZE байт)" ;;
 esac
 ui_print "пишу system.apfs в darwin — это несколько минут, не трогай телефон..."
-unzip -p "$ZIPFILE" system.apfs | dd of="$DARWIN" bs=4M 2>/dev/null || abort "запись system.apfs не удалась"
+if [ -n "$SYS_SRC" ]; then
+	dd if="$SYS_SRC" of="$DARWIN" bs=4M 2>/dev/null || abort "запись system.apfs не удалась"
+else
+	unzip -p "$ZIPFILE" system.apfs | dd of="$DARWIN" bs=4M 2>/dev/null || abort "запись system.apfs не удалась"
+fi
 sync
 verify_dev "$DARWIN" system.apfs "$BSIZE"
 [ "$GPT_CHANGED" = "1" ] && ui_print "Разметка GPT применена только что: userdata ужата — перед загрузкой Android нужен Wipe -> Format Data."
@@ -527,6 +542,7 @@ HackiOS (iOS 27 / Darwin 27) для Xiaomi Mi 9T / Redmi K20 (davinci)
 Установка: TWRP/OrangeFox -> Install -> этот zip -> swipe. Дальше Reboot System.
 Установщик проверит модель (только davinci), сверит sha256 образов, сохранит текущий
 boot в /sdcard/hackios-boot-before.img, прошьёт boot и запишет system.apfs в раздел darwin.
+Образ системы лежит ОТДЕЛЬНЫМ файлом system.apfs рядом с zip — держать их в одном каталоге.
 Раздел darwin: если в zip вшита разметка GPT и таблица стоковая, установщик применит её сам
 (может попросить ребут рекавери и повторный запуск этого zip); без разметки нужен готовый
 раздел darwin (docs/BUILD-27.md, шаг 6).
@@ -534,11 +550,14 @@ boot в /sdcard/hackios-boot-before.img, прошьёт boot и запишет s
 EOF
 rm -f "$INSTALL_ZIP"
 if [ "$HAVE_GPT" = "1" ]; then
-	pack_zip "$ST" "$INSTALL_ZIP" "$BOOT_IMG:boot.img" "$SYSTEM_IMG:system.apfs" "$GPTGEN/gpt-head-new.bin:gpt-head-new.bin" "$GPTGEN/gpt-tail-new.bin:gpt-tail-new.bin" "$GPT_HEAD:expect-stock-head.bin" "$GPT_TAIL:expect-stock-tail.bin"
+	pack_zip "$ST" "$INSTALL_ZIP" "$BOOT_IMG:boot.img" "$GPTGEN/gpt-head-new.bin:gpt-head-new.bin" "$GPTGEN/gpt-tail-new.bin:gpt-tail-new.bin" "$GPT_HEAD:expect-stock-head.bin" "$GPT_TAIL:expect-stock-tail.bin"
 else
-	pack_zip "$ST" "$INSTALL_ZIP" "$BOOT_IMG:boot.img" "$SYSTEM_IMG:system.apfs"
+	pack_zip "$ST" "$INSTALL_ZIP" "$BOOT_IMG:boot.img"
 fi
 echo "install-zip: $INSTALL_ZIP ($(fsize "$INSTALL_ZIP") байт, sha256 $(fhash "$INSTALL_ZIP"))"
+# образ системы — отдельным файлом рядом с zip (busybox-unzip в рекавери не тянет ZIP64 >4 ГБ)
+[ "$SYSTEM_IMG" = "$OUT_DIR/system.apfs" ] || cp "$SYSTEM_IMG" "$OUT_DIR/system.apfs" || die "не скопировался system.apfs рядом с zip"
+echo "system (файл рядом с zip): $OUT_DIR/system.apfs ($(fsize "$OUT_DIR/system.apfs") байт, sha256 $(fhash "$OUT_DIR/system.apfs"))"
 
 if [ "$NO_RESTORE" != "1" ] && [ -n "$STOCK_BOOT" ]; then
 	say "упаковываю restore-zip (стоковый boot: $STOCK_BOOT)"
@@ -630,6 +649,7 @@ cat <<EOF
  ГОТОВО. Дальше:
  1) Перекинь zip'ы на телефон (internal storage или флешку в TWRP):
       $INSTALL_ZIP
+      $OUT_DIR/system.apfs (образ системы отдельным файлом — держать рядом с zip!)
 $( [ "$HAVE_GPT" = "1" ] || echo "      (внутри также разметка GPT: применится автоматически при стоковой таблице)" )
 $( [ "$NO_RESTORE" = "1" ] || [ -z "$STOCK_BOOT" ] || echo "      $RESTORE_ZIP" )
 $( [ "$WITH_GPT" = "1" ] || echo "      $PARTITION_ZIP
