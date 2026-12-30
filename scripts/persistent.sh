@@ -157,10 +157,16 @@ done
 
 KERNEL_BIN="${KERNEL_BIN:-}"
 if [ -z "$KERNEL_BIN" ]; then
+	# Сначала прямые пути (так кладут davinci.sh build и install.sh --prebuilt).
+	# find по всему work/ НЕ запускаем зря: там ios27 и клоны на десятки ГБ,
+	# а на медленном диске такой поиск выглядит как зависание на шаге 1.
 	KERNEL_BIN=$(first_existing \
 		"$WORK/xnu-12377-hakios/BUILD/obj/mach.development.bcm2837" \
-		"$KERNEL_DIR/build/mach.development.bcm2837" \
-		"$(find "$WORK" -name 'mach.development.bcm2837' -not -path '*/.git/*' 2>/dev/null | head -n 1)") || KERNEL_BIN=""
+		"$KERNEL_DIR/build/mach.development.bcm2837" || true)
+	if [ -z "$KERNEL_BIN" ]; then
+		KERNEL_BIN=$(find "$WORK/xnu-12377-hakios" "$KERNEL_DIR" -type f \
+			-name 'mach.development.bcm2837' -not -path '*/.git/*' 2>/dev/null | head -n 1)
+	fi
 fi
 need_file "${KERNEL_BIN:-$WORK/.../mach.development.bcm2837}" "ядро: собери ./scripts/install.sh или положи готовое из prebuilt"
 
