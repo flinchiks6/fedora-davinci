@@ -48,6 +48,15 @@ iOS каждый раз грузится в RAM с ноутбука и сама 
 3. Телефон загрузит стоковый Android как раньше. Раздел `darwin` при этом не
    трогается (для полного удаления iOS — Уровень 2 ниже).
 
+Самый быстрый путь, если собран Restore-zip (`scripts/make-flashable.sh`,
+см. [BUILD-27.md](BUILD-27.md), «Установка одним zip из TWRP»): загрузи TWRP
+(Vol Up + Power — раздел `recovery` не тронут) → **Install** →
+`HackiOS-davinci-Restore-Android.zip` → свайп → **Reboot System**. Установщик
+проверит устройство и хеш стокового boot, сохранит текущий boot в
+`/sdcard/hackios-boot-before-restore.img` и прошьёт boot с верификацией.
+Format Data **не нужен**: `userdata` persistent-режимом не трогается (это
+отличие от vayu-схемы HackiOS, где userdata конвертируется в HFS+).
+
 Если бэкап boot специально не делался (`--skip-backup`): стоковый `boot.img`
 твоей версии можно взять из официальной fastboot-прошивки davinci (версия не
 ниже текущей) и прошить только раздел `boot` этой командой — или сразу

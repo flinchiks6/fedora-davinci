@@ -477,6 +477,68 @@ HAKIOS_JB=1 JB=1 scripts/davinci.sh system
 Дополнительно: `--boot-args="gpu=1 metal=1 ..."` (по умолчанию рекомендованный
 запуск), `--run-secs=N` (таймер сессии; 0 — без таймера), `--ramdisk=FILE`.
 
+## Установка одним zip из TWRP (как vayu, но для davinci)
+
+По образцу flashable-установщика HackiOS для POCO X3 Pro (vayu) сделан и наш
+вариант: (`scripts/make-flashable.sh`) собирает два zip'а:
+
+- `HackiOS-davinci-install.zip` — `boot.img` (persistent-образ iOS) +
+  `system.apfs` (**хранятся без сжатия**, установщик пишет их потоком из
+  zip прямо в разделы, не распаковывая multi-GB образ во временный каталог);
+- `HackiOS-davinci-Restore-Android.zip` — стоковый `boot.img` для отката
+  (берётся из последнего бэкапа `work/persistent/backup-*/` или `--stock-boot=FILE`).
+
+Подготовка на ПК (дерево после `install.sh`, раздел `darwin` уже создан —
+шаг 6 гайда или установщик с ПК):
+
+```sh
+./scripts/persistent.sh --dry-run --img-only   # план: только собрать uefi-boot.img
+./scripts/persistent.sh --img-only --resident=work/ios27/flashboot.apfs
+./scripts/make-flashable.sh                    # zip'ы в work/flashable/
+```
+
+Флаги `persistent.sh --img-only`: те же, что у обычной прошивки boot
+(`--resident`, `--ramdisk`, `--boot-args`, `--run-secs`), но телефон не
+трогается вовсе: ни бэкап, ни тест-boot, ни прошивка. Образ с джейлбрейком —
+собери system-образ через `install.sh --jb` и укажи его:
+`./scripts/make-flashable.sh --system=work/ios27/system27-full.apfs`
+(это и есть образ после `install.sh --jb`; для кастомного пути boot'а —
+`--boot-img=FILE`, стокового boot'а для Restore-zip — `--stock-boot=FILE`).
+
+Установка как у vayu: **zip не распаковывать** — перекинь на телефон
+(память телефона или флешка в TWRP) → TWRP/OrangeFox → **Install** → выбери
+`HackiOS-davinci-install.zip` → свайп-подтверждение. Установщик сам:
+
+1. проверит, что устройство — именно `davinci` (Mi 9T / Redmi K20), иначе
+   остановится;
+2. сверит sha256 обоих образов внутри zip со списком `sha256sums.txt`
+   (потоком, без распаковки);
+3. сохранит текущий `boot` в `/sdcard/hackios-boot-before.img`;
+4. прошьёт `boot.img` (`boot`, на A/B — `boot_<slot>`) и проверит запись
+   хешем с устройства;
+5. проверит, что `system.apfs` влезает в раздел `darwin`, запишет образ
+   в `darwin` и так же проверит хешем.
+
+Дальше **Reboot → System**: телефон сам загрузит iOS — в `boot` прошит
+persistent-образ, отдельный экран меню не нужен (в отличие от vayu-сборки
+у нас нет 15-секундного меню xnuloader; Android при этом не грузится —
+см. раздел выше). TWRP живёт в отдельном разделе `recovery`, который мы не
+трогаем: Vol Up + Power по-прежнему ведёт в рекавери.
+
+Откат на Android — тот же путь: Install → `HackiOS-davinci-Restore-Android.zip`
+→ Reboot System (стоковый boot вернётся с верификацией хеша).
+
+Чем наша схема отличается от vayu-оригинала (важно понимать):
+
+- Раздел `darwin` zip **не создаёт** и GPT не трогает: он должен уже
+  существовать (создаётся шагом 6 `install.sh` с ПК). Если раздела нет,
+  установщик остановится с подсказкой.
+- `userdata` не конвертируется в HFS+: Android-данные остаются в своём
+  формате, поэтому **Format Data после отката не требуется** (у vayu-схемы
+  требуется — там userdata становится HFS+). Раздел `darwin` при откате
+  Restore-zip'ом просто остаётся на диске; убрать его и вернуть место —
+  [RESTORE.md](RESTORE.md), уровень 2.
+
 ## Что должно получиться
 
 По статусу upstream (2026-11-24/25): система грузится с раздела `darwin` до домашнего экрана iOS 27,
