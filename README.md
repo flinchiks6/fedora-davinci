@@ -30,6 +30,36 @@ HakiOS запускает iOS 27 на Xiaomi Mi 9T (`davinci`): не эмуля�
 - [**`💾 Скачать установщик`** — приложение для Linux и Windows](https://github.com/flinchiks6/mi9t-hackios/releases/latest)
 - [**`🗑️ Вернуть всё как было`** — откат раздела и стоковая прошивка](docs/RESTORE.md)
 
+## 📱 Приложение
+
+Мастер из шести шагов ведёт новичка от пустого компьютера до запущенной iOS:
+подготовка (на Windows среда Linux ставится одной кнопкой), телефон и его
+прошивки, сборка, создание раздела `darwin`, запись системы и первый запуск.
+Опасные операции — только после подтверждения, запись образа — только после
+успешной проверки `plan`.
+
+<table>
+  <tr>
+    <td><img src="assets/screenshots/app-1-prep.jpg" alt="Приложение: шаг 1 — подготовка компьютера"></td>
+    <td><img src="assets/screenshots/app-2-phone.jpg" alt="Приложение: шаг 2 — телефон и прошивки"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>1. Подготовка компьютера</sub></td>
+    <td align="center"><sub>2. Телефон и его прошивки</sub></td>
+  </tr>
+  <tr>
+    <td><img src="assets/screenshots/app-4-partition.jpg" alt="Приложение: шаг 4 — создание раздела darwin"></td>
+    <td><img src="assets/screenshots/app-6-launch.jpg" alt="Приложение: шаг 6 — первый запуск iOS 27"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>4. Раздел darwin на телефоне</sub></td>
+    <td align="center"><sub>6. Первый запуск iOS 27</sub></td>
+  </tr>
+</table>
+
+Подробно по шагам — [как пользоваться приложением](docs/NEWBIE.md#как-пользоваться-приложением-по-шагам).
+Скачать установщик для Linux или Windows — [релизы](https://github.com/flinchiks6/mi9t-hackios/releases/latest).
+
 ## 📥 Установка
 
 Проще всего — **приложение-мастер** из [релизов](https://github.com/flinchiks6/mi9t-hackios/releases/latest) (Linux / Windows): оно само скачает IPSW, готовые ядро и Metal, стянет прошивки с телефона и проведёт по созданию раздела с проверками. На Windows приложение само ставит WSL2 с Ubuntu одной кнопкой.
