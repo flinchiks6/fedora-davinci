@@ -43,9 +43,18 @@ jobs:
 
       - name: Link APK with resources and R class
         run: |
-          set -e
+          set +e
+          $BT/aapt2 version
+          $BT/aapt2 dump resources out/res.zip | head -20
           $BT/aapt2 link -o out/app-unsigned.apk -I $JAR \
-            --manifest android-app/AndroidManifest.xml --java gen out/res.zip
+            --manifest android-app/AndroidManifest.xml --java gen out/res.zip 2>link.err
+          code=$?
+          if [ $code -ne 0 ]; then
+            MSG=$(head -c 600 link.err | tr '\n\r%' '   ' | sed 's/  */ /g')
+            echo "::error title=aapt2-link::$MSG"
+            cat link.err
+            exit $code
+          fi
           find gen -name '*.java'
 
       - name: Compile Java
