@@ -374,7 +374,8 @@ scripts/davinci.sh run       # телефон в Android или fastboot, под
 Что делает скрипт (нужно дерево после `install.sh`: checkout ядра, `ios27` с
 `root26-darwin.apfs`, `firmware/davinci/uefi`):
 
-1. Снимает бэкап **обоих** слотов `boot_a`/`boot_b` с телефона (adb root,
+1. Снимает бэкап стокового `boot` с телефона (adb root; на A/B-устройствах —
+   обоих слотов `boot_a`/`boot_b`, на davinci без A/B — просто `boot`),
    sha256; копия каталога должна лежать не только на этом диске).
 2. Собирает payload (loader + ядро + ramdisk + identity + cmdline; без флага
    `--usb` loader запускает ядро сам, one-shot режим) и `uefi-boot.img`
@@ -384,13 +385,15 @@ scripts/davinci.sh run       # телефон в Android или fastboot, под
    не страдает). Образ также проверяется по размеру слота `boot`.
 3. **Тестирует образ из RAM**: `fastboot boot uefi-boot.img`. Пока ты не
    подтвердишь, что iOS поднялась автономно, ничего не прошивается.
-4. Прошивает образ в активный слот `boot_<slot>` и печатает команду отката.
+4. Прошивает образ в раздел `boot` (на A/B — в активный слот `boot_<slot>`)
+   и печатает команду отката.
 
 > В этом режиме Android сам больше не грузится: каждое включение — iOS
 > (после конца сессии или перезагрузки телефон уйдёт в iOS снова). Стоп
 > сессии — удержание питания ~15 с (телефон выключится). Вернуть Android:
 > выключенный телефон → Vol Down + Power (fastboot живёт в `abl`, он цел) →
-> `fastboot flash boot_<slot> <бэкап из work/persistent/backup-*/boot_<slot>.img>`
+> `fastboot flash boot <бэкап из work/persistent/backup-*/boot.img>`
+> (на A/B имя раздела — `boot_<slot>`; точную команду пишет `ROLLBACK.txt`).
 > → `fastboot reboot`. Подробно — [RESTORE.md](RESTORE.md), уровень 1.5.
 > `abl`/`xbl`/`vbmeta` скрипт не трогает; если телефон не дойдёт дальше abl —
 > откатывайся бэкапом, fastboot для этого всегда доступен.
