@@ -202,6 +202,8 @@ if unzip -l "$ZIPFILE" 2>/dev/null | grep -q "gpt-head-new.bin"; then
 	entry_hash gpt-tail-new.bin
 	entry_hash expect-stock-head.bin
 	entry_hash expect-stock-tail.bin
+	unzip -o "$ZIPFILE" expect-stock-head.bin expect-stock-tail.bin >/dev/null 2>&1 || abort "не распаковались эталонные файлы GPT из zip"
+	[ -s expect-stock-head.bin ] && [ -s expect-stock-tail.bin ] || abort "в zip нет эталонных файлов GPT"
 	dd if=/dev/block/sda of=cur-head.bin bs=4096 count=6 2>/dev/null || abort "не читается /dev/block/sda"
 	dd if=/dev/block/sda of=cur-tail.bin bs=4096 skip=15304699 count=5 2>/dev/null || abort "не читается хвост GPT"
 	CUR_H=$(sha256sum cur-head.bin | cut -d' ' -f1); EXP_H=$(sha256sum expect-stock-head.bin | cut -d' ' -f1)
@@ -304,6 +306,8 @@ if unzip -l "$ZIPFILE" 2>/dev/null | grep -q "gpt-head.bin"; then
 		E=$(awk -v n="$f" '$2==n {print $1}' sha256sums.txt)
 		[ -n "$E" ] && [ "$H" = "$E" ] || abort "хеш $f в zip не сходится — повреждён или не читается целиком (проверь копию zip на носителе)"
 	done
+	unzip -o "$ZIPFILE" expect-new-head.bin expect-new-tail.bin >/dev/null 2>&1 || abort "не распаковались эталонные файлы GPT из zip"
+	[ -s expect-new-head.bin ] && [ -s expect-new-tail.bin ] || abort "в zip нет эталонных файлов GPT"
 	dd if=/dev/block/sda of=cur-head.bin bs=4096 count=6 2>/dev/null || abort "не читается /dev/block/sda"
 	dd if=/dev/block/sda of=cur-tail.bin bs=4096 skip=15304699 count=5 2>/dev/null || abort "не читается хвост GPT"
 	CUR_H=$(sha256sum cur-head.bin | cut -d' ' -f1); EXP_H=$(sha256sum expect-new-head.bin | cut -d' ' -f1)
@@ -650,9 +654,9 @@ cat <<EOF
  1) Перекинь zip'ы на телефон (internal storage или флешку в TWRP):
       $INSTALL_ZIP
       $OUT_DIR/system.apfs (образ системы отдельным файлом — держать рядом с zip!)
-$( [ "$HAVE_GPT" = "1" ] || echo "      (внутри также разметка GPT: применится автоматически при стоковой таблице)" )
+$( [ "$HAVE_GPT" = "1" ] && echo "      (внутри также разметка GPT: применится автоматически при стоковой таблице)" )
 $( [ "$NO_RESTORE" = "1" ] || [ -z "$STOCK_BOOT" ] || echo "      $RESTORE_ZIP" )
-$( [ "$WITH_GPT" = "1" ] || echo "      $PARTITION_ZIP
+$( [ "$WITH_GPT" = "1" ] && echo "      $PARTITION_ZIP
       $RESTOREGPT_ZIP (разметка GPT из TWRP, без ПК)" )
  2) TWRP/OrangeFox -> Install -> HackiOS-davinci-install.zip -> swipe.
  3) Reboot System: телефон сам загрузит iOS (в boot прошит persistent-образ).
