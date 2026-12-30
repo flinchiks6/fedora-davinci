@@ -54,8 +54,11 @@ iOS каждый раз грузится в RAM с ноутбука и сама 
 `HackiOS-davinci-Restore-Android.zip` → свайп → **Reboot System**. Установщик
 проверит устройство и хеш стокового boot, сохранит текущий boot в
 `/sdcard/hackios-boot-before-restore.img` и прошьёт boot с верификацией.
-Format Data **не нужен**: `userdata` persistent-режимом не трогается (это
-отличие от vayu-схемы HackiOS, где userdata конвертируется в HFS+).
+Format Data при этом **не нужен**: `userdata` persistent-режимом не трогается (это
+отличие от vayu-схемы HackiOS, где userdata конвертируется в HFS+). Нюанс: если
+Restore-zip собран с разметкой GPT и таблица была 33-записная, zip сам вернёт
+стоковую GPT (32 записи) — тогда после ребута рекавери нужен Wipe → Format Data,
+чтобы userdata снова стала во весь диск.
 
 Если бэкап boot специально не делался (`--skip-backup`): стоковый `boot.img`
 твоей версии можно взять из официальной fastboot-прошивки davinci (версия не
