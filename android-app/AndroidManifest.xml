@@ -11,7 +11,7 @@
     <application
         android:label="Mi9T iOS"
         android:icon="@mipmap/ic_launcher"
-        android:theme="@android:style/Theme.Black.NoActionBar"
+        android:theme="@android:style/Theme.Black.NoTitleBar"
         android:allowBackup="false">
 
         <activity
