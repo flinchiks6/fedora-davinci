@@ -245,7 +245,7 @@ scripts/davinci.sh run gpu=1 metal=1 metal_procs=backboardd
 `scripts/persistent.sh`: телефон сам грузит iOS при каждом включении — но
 тогда вместо Android, а обратно в Android — откатом с ПК. Подробно и с
 порядком безопасности — [BUILD-27.md](BUILD-27.md), раздел «Постоянная
-загрузка без ПК».
+загрузка без ПК». Там же — вариант «как vayu»: один zip в TWRP (`scripts/make-flashable.sh`), флешка/память телефона → Install → свайп.
 
 **А iOS 18 можно?**
 Для Mi 9T готовой iOS 18 нет и не предвидится: iOS жёстко связана с версией ядра.

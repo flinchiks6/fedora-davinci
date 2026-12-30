@@ -30,6 +30,9 @@
 #                                          перезагрузится в iOS снова (0 = без таймера)
 #   ./scripts/persistent.sh --skip-test-boot / --skip-backup   пропускают этапы
 #                                          (только с --yes; не рекомендуется)
+#   ./scripts/persistent.sh --img-only     только собрать uefi-boot.img и выйти:
+#                                          без бэкапа, тест-boot и прошивки (для packaging
+#                                          в TWRP-zip: scripts/make-flashable.sh)
 #
 # Переменные окружения: KERNEL_DIR, IOS_DIR, UEFI_DIR, KERNEL_BIN, LOADER_EFI.
 # Входные файлы берутся из дерева после ./scripts/install.sh (work/), сами
@@ -54,6 +57,7 @@ DRY_RUN=${DRY_RUN:-0}
 YES_MODE=0
 SKIP_TEST_BOOT=0
 SKIP_BACKUP=0
+IMG_ONLY=0
 RAMDISK_FILE=""
 RESIDENT_FILE=""
 EXTRA_BOOT_ARGS="gpu=1 metal=1 metal_procs=backboardd adsp=1 sound=3"   # рекомендованный запуск (BUILD-27); переопределяется --boot-args=
@@ -66,12 +70,13 @@ for a in "$@"; do
 	--yes) YES_MODE=1 ;;
 	--skip-test-boot) SKIP_TEST_BOOT=1 ;;
 	--skip-backup) SKIP_BACKUP=1 ;;
+	--img-only) IMG_ONLY=1 ;;
 	--run-secs=*) RUN_SECS="${a#--run-secs=}" ;;
 	--ramdisk=*) RAMDISK_FILE="${a#--ramdisk=}" ;;
 	--resident=*) RESIDENT_FILE="${a#--resident=}" ;;
 	--boot-args=*) EXTRA_BOOT_ARGS="${a#--boot-args=}" ;;
 	--help | -h)
-		sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+		sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 		exit 0
 		;;
 	*) PASSTHRU+=("$a") ;;
@@ -244,7 +249,9 @@ echo "дополнительно: ${EXTRA_BOOT_ARGS:-<нет>}  run-secs: $RUN_S
 
 # ---------------------------------------------------------------- бэкап стокового boot
 SLOT_SIZE=""
-if [ "$SKIP_BACKUP" = "1" ]; then
+if [ "$IMG_ONLY" = "1" ]; then
+	warn "--img-only: образ только собирается, в телефон ничего не пишется (бэкап boot не снимается)"
+elif [ "$SKIP_BACKUP" = "1" ]; then
 	warn "--skip-backup: стоковый boot НЕ сохраняю. Откат прошивки может стать недоступен!"
 else
 	say "Шаг 2/5: бэкап стокового boot с телефона (adb root; boot_a/boot_b или один boot)"
@@ -336,6 +343,14 @@ else
 		die "uefi-boot.img ($IMG_SIZE) больше слота boot ($SLOT_SIZE) — в телефон не влезет, остановился"
 	fi
 	(cd "$OUT_DIR" && sha256sum uefi-boot.img payload.bin > SHA256SUMS)
+fi
+
+if [ "$IMG_ONLY" = "1" ]; then
+	echo ""
+	echo "ГОТОВО (--img-only): $OUT_IMG собран, в телефон ничего не прошито."
+	echo "Дальше: ./scripts/make-flashable.sh (TWRP-zip) или ручной тест-boot:"
+	echo "  fastboot boot $OUT_IMG"
+	exit 0
 fi
 
 # ---------------------------------------------------------------- тестовая загрузка
