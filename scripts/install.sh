@@ -259,8 +259,32 @@ fi
 # ---------------------------------------------------------------- UEFI (если задан EXTRACT)
 say "Шаг 7/8: UEFI для davinci"
 UEDIR="$KERNEL/firmware/davinci/uefi"
+if [ ! -f "$UEDIR/SILICIUM_UEFI.fd" ] && [ "$PREBUILT" = "1" ]; then
+	# Готовый UEFI (Mu-Silicium, сообщество; EDK2 BSD) может лежать в релизе репозитория
+	# рядом с prebuilt-ядром — забираем, если есть; нет — собираем локально ниже как обычно.
+	say "prebuilt: пробую скачать готовый UEFI (Mu-Silicium) из релиза..."
+	if [ -n "${PREBUILT_TAG:-}" ]; then
+		PB_UEFI_BASE="https://github.com/flinchiks6/mi9t-hackios/releases/download/$PREBUILT_TAG"
+	else
+		PB_UEFI_BASE="https://github.com/flinchiks6/mi9t-hackios/releases/latest/download"
+	fi
+	if [ "$DRY_RUN" = "1" ]; then
+		for f in SILICIUM_UEFI.fd BootShim.bin device-tree.dtb; do echo "[dry-run] curl -fsSL -o $UEDIR/$f $PB_UEFI_BASE/$f"; done
+	else
+		mkdir -p "$UEDIR"; PB_UEFI_OK=1
+		for f in SILICIUM_UEFI.fd BootShim.bin device-tree.dtb; do
+			curl -fsSL -o "$UEDIR/$f" "$PB_UEFI_BASE/$f" || PB_UEFI_OK=0
+		done
+		if [ "$PB_UEFI_OK" = "1" ] && [ -s "$UEDIR/SILICIUM_UEFI.fd" ] && [ -s "$UEDIR/BootShim.bin" ] && [ -s "$UEDIR/device-tree.dtb" ]; then
+			echo "prebuilt UEFI установлен в $UEDIR — локальная сборка Mu-Silicium пропущена"
+		else
+			warn "готового UEFI в релизе пока нет — соберём локально (нужен XBL_EXTRACT, шаг 5 гайда)"
+			rm -f "$UEDIR/SILICIUM_UEFI.fd" "$UEDIR/BootShim.bin" "$UEDIR/device-tree.dtb"
+		fi
+	fi
+fi
 if [ -f "$UEDIR/SILICIUM_UEFI.fd" ]; then
-	echo "UEFI уже собран: $UEDIR"
+	echo "UEFI готов: $UEDIR"
 elif [ -n "${XBL_EXTRACT:-}" ] && [ -d "${XBL_EXTRACT:-}" ]; then
 	MU="$WORK/mu-silicium"
 	# apply.sh сам клонирует Mu-Silicium в $MU (полный клон + checkout BASE + подмодули)
