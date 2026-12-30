@@ -80,7 +80,6 @@ jobs:
           path: mi9t-hackios-android.apk
 
       - name: Attach APK to app-v1.0.0 release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: app-v1.0.0
-          files: mi9t-hackios-android.apk
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload app-v1.0.0 mi9t-hackios-android.apk --repo "$GITHUB_REPOSITORY" --clobber
