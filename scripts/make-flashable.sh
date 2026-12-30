@@ -4,7 +4,7 @@
 # с верификацией и записью system.apfs в раздел darwin прямо из рекавери;
 # второй zip возвращает стоковый boot.img.
 #
-#   ./scripts/make-flashable.sh             zip из work/uefi-boot.img + work/ios27/system27-full.apfs
+#   ./scripts/make-flashable.sh             zip из work/persistent/uefi-boot.img + work/ios27/system27-full.apfs
 #                                           (+ Restore-zip со свежим стоковым boot из work/persistent/backup-*/)
 #   ./scripts/make-flashable.sh --boot-img=FILE    uefi-boot.img собрать здесь (persistent.sh --img-only)
 #   ./scripts/make-flashable.sh --system=FILE      какой system-образ класть (например, собранный с --jb)
@@ -16,7 +16,7 @@
 #   ./scripts/make-flashable.sh --dry-run          только план
 #
 # Что нужно перед этим (всё уже есть после обычного install.sh):
-#   - work/uefi-boot.img: ./scripts/persistent.sh --img-only (с теми же флагами, что для обычной
+#   - work/persistent/uefi-boot.img: ./scripts/persistent.sh --img-only (с теми же флагами, что для обычной
 #     прошивки boot: --resident=..., --ramdisk=..., --boot-args=...);
 #   - work/ios27/system27-full.apfs: davinci.sh system (из install.sh; с --jb — если собирал с --jb);
 #   - раздел darwin на телефоне (шаг 6 гайда) — zip его предполагает готовым и проверяет наличие;
@@ -56,7 +56,7 @@ for a in "$@"; do
 done
 
 abspath() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
-[ -n "$BOOT_IMG" ] && BOOT_IMG=$(abspath "$BOOT_IMG") || BOOT_IMG="$WORK/uefi-boot.img"
+[ -n "$BOOT_IMG" ] && BOOT_IMG=$(abspath "$BOOT_IMG") || BOOT_IMG="$WORK/persistent/uefi-boot.img"
 [ -n "$SYSTEM_IMG" ] && SYSTEM_IMG=$(abspath "$SYSTEM_IMG") || SYSTEM_IMG="$IOS_DIR/system27-full.apfs"
 [ -n "$STOCK_BOOT" ] && STOCK_BOOT=$(abspath "$STOCK_BOOT")
 OUT_DIR=$(abspath "$OUT_DIR")

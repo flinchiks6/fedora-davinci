@@ -200,8 +200,10 @@ if [ -n "$RESIDENT_FILE" ]; then
 fi
 if [ -n "$RESIDENT_FILE" ] && [ -n "${LOADER_EFI:-}" ] && [ -f "$LOADER_EFI" ]; then
 	# loader без resident-патча entry "resident" молча игнорирует: md0 не поднимется,
-	# GUI не будет, а внешне сборка выглядит успешной. payload.c ищет строку "resident".
-	if ! grep -a -q "resident" "$LOADER_EFI"; then
+	# GUI не будет, а внешне сборка выглядит успешной. payload.c сравнивает имя entry
+	# с отдельной строкой "resident" — проверяем именно её (grep -z -x по NUL-строкам),
+	# чтобы не спутать с resident_rd, который есть и в обычном loader.
+	if ! grep -azqx "resident" "$LOADER_EFI"; then
 		die "loader $LOADER_EFI без resident-поддержки (в бинаре нет строки resident): примени patches/hakios-loader-resident-payload.patch в дереве ядра и пересобери loader (./arch/arm64/boot/build.sh), либо возьми свежий prebuilt-релиз"
 	fi
 fi
