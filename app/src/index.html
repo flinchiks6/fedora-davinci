@@ -53,6 +53,13 @@ body {
 .segments span { height: 4px; flex: 1; border-radius: 99px; background: #1e1e1e; transition: background .3s; }
 .segments span.on { background: #fff; }
 .segments span.done { background: #6f6f6f; }
+.mode-tabs { flex: 0 0 auto; display: flex; gap: 8px; flex-wrap: wrap; padding: 14px 20px 0; max-width: 760px; width: 100%; margin: 0 auto; }
+.mode-tab { font-family: var(--font); font-size: 13px; font-weight: 600; color: var(--mut); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px; cursor: pointer; }
+.mode-tab:hover { color: var(--txt); border-color: var(--line-2); }
+.mode-tab.on { color: #000; background: #fff; border-color: #fff; }
+.mode-tab.done { border-color: var(--line-2); color: var(--txt); }
+.mode-tab.done.on { color: #000; }
+#btnNext1, #btnNext2, #btnNext3, #btnNext4, .wiz-nav { display: none !important; }
 
 /* ---------- мастер ---------- */
 .wizard { flex: 1; overflow-y: auto; width: 100%; max-width: 760px; margin: 0 auto; padding: 22px 20px 34px; }
@@ -226,14 +233,18 @@ details.adv summary::-webkit-details-marker { display: none; }
   </div>
 </header>
 
-<div class="segments" id="segments" aria-hidden="true">
-  <span></span><span></span><span></span><span></span><span></span>
-</div>
+<nav class="mode-tabs" id="modeTabs" aria-label="Режимы">
+  <button class="mode-tab" data-goto="1">Подготовка</button>
+  <button class="mode-tab" data-goto="2">Архив и бэкапы</button>
+  <button class="mode-tab" data-goto="3">Прошить iOS</button>
+  <button class="mode-tab" data-goto="4">Восстановить Android</button>
+  <button class="mode-tab" data-goto="5">Состояние</button>
+</nav>
 
 <main class="wizard">
   <!-- ШАГ 1 -->
   <section class="card step-panel" data-panel="1">
-    <div class="kicker">Шаг 1 из 5 · Подготовка</div>
+    <div class="kicker">Режим · Подготовка и телефон</div>
     <h1>Телефон и компьютер</h1>
     <p class="lead">Приложение больше не собирает iOS. Оно прошивает <b>готовый PC-архив</b>
     с компьютера по adb/fastboot и так же восстанавливает Android из папки бэкапов разделов.
@@ -268,7 +279,7 @@ details.adv summary::-webkit-details-marker { display: none; }
 
   <!-- ШАГ 2 -->
   <section class="card step-panel" data-panel="2" hidden>
-    <div class="kicker">Шаг 2 из 5 · Архив и бэкап</div>
+    <div class="kicker">Режим · Архив и бэкапы</div>
     <h1>Готовый архив и бэкапы разделов</h1>
     <p class="lead">Архив собираем и публикуем мы. Человеку нужно только скачать его по публичной ссылке
     (кнопка ниже сама скачает в <code>work/pc-flash/downloads/</code>) или положить файл самому и указать путь.
@@ -305,13 +316,13 @@ details.adv summary::-webkit-details-marker { display: none; }
 
   <!-- ШАГ 3 -->
   <section class="card step-panel" data-panel="3" hidden>
-    <div class="kicker">Шаг 3 из 5 · Прошивка с ПК</div>
+    <div class="kicker">Режим · Прошивка iOS с ПК</div>
     <h1>Прошить готовый архив с компьютера</h1>
     <div class="warn-box">
       <b>Опасная операция.</b> Приложение само, по порядку: проверит пакет и телефон, при необходимости
       применит разметку GPT (33 записи, раздел darwin), при неработающем <code>/data</code> после разметки —
       очистит userdata архивным способом, запишет <code>boot.img</code> и <code>system.apfs</code> в телефон
-      и сверит хеши после записи. Данные на userdata будут стёрты: сначала сделай бэкапы на шаге 2.
+      и сверит хеши после записи. Данные на userdata будут стёрты: бэкапы разделов снимаются во вкладке «Архив и бэкапы» (plan ниже снимет их сам, если ещё нет).
     </div>
     <label class="check"><input type="checkbox" id="chkFlashFormatUserdata" checked><span>Разрешить автоматическую очистку userdata, если OrangeFox не смонтирует /data после разметки</span></label>
     <button class="btn btn-big" id="btnPlanFlash">Сначала проверить (plan)</button>
@@ -323,7 +334,7 @@ details.adv summary::-webkit-details-marker { display: none; }
 
   <!-- ШАГ 4 -->
   <section class="card step-panel" data-panel="4" hidden>
-    <div class="kicker">Шаг 4 из 5 · Восстановление</div>
+    <div class="kicker">Режим · Восстановить Android</div>
     <h1>Вернуть Android из бэкапов</h1>
     <p class="lead">Восстановление идёт из папки бэкапов разделов (по умолчанию — последний набор <code>latest</code>).
     Стоковый boot берётся из PC-архива (<code>stock-boot.img</code>), если он там есть, иначе — из бэкапа.</p>
@@ -344,7 +355,7 @@ details.adv summary::-webkit-details-marker { display: none; }
 
   <!-- ШАГ 5 -->
   <section class="card step-panel" data-panel="5" hidden>
-    <div class="kicker">Шаг 5 из 5 · Финиш</div>
+    <div class="kicker">Режим · Состояние и перезагрузка</div>
     <h1>Перезагрузка</h1>
     <p class="lead">После прошивки Reboot System загрузит iOS (persistent boot уже в телефоне).
     После восстановления — Android. Приложение только отдаёт команду перезагрузки кнопкой ниже.</p>
@@ -403,7 +414,7 @@ details.adv summary::-webkit-details-marker { display: none; }
 
   const logEl = $("#log");
   const barWrap = $("#progressWrap"), bar = $("#progressBar"), barLabel = $("#progressLabel");
-  const STEP_NAMES = ["Подготовка", "Архив и бэкап", "Прошивка с ПК", "Восстановление", "Финиш"];
+  const STEP_NAMES = ["Подготовка", "Архив и бэкапы", "Прошить iOS", "Восстановить Android", "Состояние"];
   let busy = false, currentStep = 1, logPulse = 0;
   let PKG_CACHE = "";
 
@@ -441,14 +452,14 @@ details.adv summary::-webkit-details-marker { display: none; }
   }
   function openLogOnError() { if (!logOpen()) setLogOpen(true); }
 
-  // ---------- мастер: навигация ----------
+  // ---------- режимы: свободные вкладки, без обязательного порядка ----------
   function refreshSegments() {
-    $$("#segments span").forEach((s, i) => {
+    $$(".mode-tab").forEach((s, i) => {
       const n = i + 1;
       s.classList.toggle("on", n === currentStep);
-      s.classList.toggle("done", doneSet.has(n) && n !== currentStep);
+      s.classList.toggle("done", doneSet.has(n));
     });
-    $("#wizStepName").textContent = "Шаг " + currentStep + " · " + STEP_NAMES[currentStep - 1];
+    $("#wizStepName").textContent = STEP_NAMES[currentStep - 1];
     $("#btnBack").disabled = currentStep === 1;
   }
   function gotoStep(n) {
@@ -458,6 +469,7 @@ details.adv summary::-webkit-details-marker { display: none; }
     $(".wizard").scrollTop = 0;
   }
   $("#btnBack").addEventListener("click", () => gotoStep(currentStep - 1));
+  $$(".mode-tab").forEach((b) => b.addEventListener("click", () => gotoStep(+b.dataset.goto)));
   [1, 2, 3, 4].forEach((n) => {
     const b = $("#btnNext" + n);
     if (b) b.addEventListener("click", () => gotoStep(n + 1));
@@ -648,7 +660,7 @@ details.adv summary::-webkit-details-marker { display: none; }
     if ((hasAdb || hasFb) && isDavinci) {
       flags.adb = true; save(); applyGates();
       setConn(true, hasFb && !hasAdb ? "телефон: fastboot" : "телефон: подключён");
-      logLine("OK: телефон виден. Дальше проверка архива — кнопка на шаге 2.", "ln-ok");
+      logLine("OK: телефон виден. Дальше открой вкладку «Архив и бэкапы».", "ln-ok");
       markDone(1);
       return true;
     }
@@ -897,11 +909,16 @@ details.adv summary::-webkit-details-marker { display: none; }
     if (!flags.pkg && !await checkPackage()) return false;
     if (!await ensureRecovery()) return false;
     const latest = latestSet();
-    const backs = await cap("test -s " + shPath(latest + "/boot.img") + " && test -s " + shPath(latest + "/gpt-head.bin") + " && test -s " + shPath(latest + "/gpt-tail.bin") + " && echo BACKUP_OK");
+    let backs = await cap("test -s " + shPath(latest + "/boot.img") + " && test -s " + shPath(latest + "/gpt-head.bin") + " && test -s " + shPath(latest + "/gpt-tail.bin") + " && echo BACKUP_OK");
     if (!/BACKUP_OK/.test(backs)) {
-      logLine("Сначала снимите бэкапы разделов на шаге 2 (нужны boot.img и GPT в " + latest + ").", "ln-err");
-      openLogOnError();
-      return false;
+      logLine("Бэкапов разделов ещё нет — снимаю прямо сейчас в " + backupRoot() + " (это обязательно перед записью).");
+      if (!await backupPartitions()) return false;
+      backs = await cap("test -s " + shPath(latest + "/boot.img") + " && test -s " + shPath(latest + "/gpt-head.bin") + " && test -s " + shPath(latest + "/gpt-tail.bin") + " && echo BACKUP_OK");
+      if (!/BACKUP_OK/.test(backs)) {
+        logLine("Бэкапы так и не появились в " + latest + ".", "ln-err");
+        openLogOnError();
+        return false;
+      }
     }
     flags.backup = true;
     const state = await pkgGptState();
@@ -986,7 +1003,7 @@ details.adv summary::-webkit-details-marker { display: none; }
     if (!await flashBootSystem()) return;
     flags.planFlash = false; save(); applyGates();
     markDone(3);
-    logLine("Готово: iOS прошита с ПК. Дальше — Reboot System на шаге 5.", "ln-ok");
+    logLine("Готово: iOS прошита с ПК. Дальше — вкладка «Состояние» → Reboot System.", "ln-ok");
   }
   $("#btnFlash").addEventListener("click", flashAll);
 
@@ -1008,7 +1025,7 @@ details.adv summary::-webkit-details-marker { display: none; }
     const out = await cap("SET=" + shPath(set) + "; test -d $SET && cd $SET && sha256sum -c sha256sums.txt && ls -lh");
     logOut(out);
     if (!/boot\.img: OK/.test(out) || /FAILED/.test(out)) {
-      logLine("Набор бэкапов не проходит проверку sha256sums.txt в " + set + ". Сначала снимите бэкапы разделов на шаге 2 или укажи другой набор.", "ln-err");
+      logLine("Набор бэкапов не проходит проверку sha256sums.txt в " + set + ". Сначала снимите бэкапы разделов во вкладке «Архив и бэкапы» или укажи другой набор.", "ln-err");
       openLogOnError();
       flags.planRestore = false; save(); applyGates();
       return false;
@@ -1109,7 +1126,7 @@ details.adv summary::-webkit-details-marker { display: none; }
 
     flags.planRestore = false; save(); applyGates();
     markDone(4);
-    logLine("Готово: Android восстановлен из бэкапов. Дальше — Reboot System на шаге 5.", "ln-ok");
+    logLine("Готово: Android восстановлен из бэкапов. Дальше — вкладка «Состояние» → Reboot System.", "ln-ok");
   }
   $("#btnRestore").addEventListener("click", restoreAll);
 
@@ -1132,7 +1149,7 @@ details.adv summary::-webkit-details-marker { display: none; }
   // ---------- boot ----------
   initPlatform();
   initWindowsWsl();
-  logLine(DEMO ? "Это демо в браузере: кнопки показывают, как всё будет работать." : "mi9t-hackios: прошивка готового PC-архива и восстановление из бэкапов. Идём по шагам сверху вниз.", "ln-ok");
+  logLine(DEMO ? "Это демо в браузере: кнопки показывают, как всё будет работать." : "mi9t-hackios: прошивка готового PC-архива и восстановление из бэкапов. Выбирай режим вкладкой сверху — прошивка, восстановление и бэкапы доступны в любом порядке.", "ln-ok");
   gotoStep(1);
   applyGates();
   refreshSegments();
