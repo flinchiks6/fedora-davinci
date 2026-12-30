@@ -160,7 +160,7 @@ write_install_binary() {
 #!/sbin/sh
 # HackiOS davinci — установка из TWRP/OrangeFox. Генерируется scripts/make-flashable.sh.
 OUTFD=${2:-1}
-ui_print() { echo "ui_print $1" >&$OUTFD; echo "$1"; }
+ui_print() { echo "ui_print $1" > /proc/self/fd/$OUTFD; echo "$1"; }
 abort() { ui_print "ОШИБКА: $1"; exit 1; }
 ZIPFILE=$3
 [ -n "$ZIPFILE" ] && [ -f "$ZIPFILE" ] || abort "не нашёл zip ($ZIPFILE) — ставь через Install в TWRP"
@@ -181,7 +181,7 @@ unzip -o "$ZIPFILE" sha256sums.txt >/dev/null 2>&1 || abort "в zip нет sha25
 expect_hash() { awk -v n="$1" '$2==n {print $1}' sha256sums.txt; }
 entry_hash() {
 	H=$(unzip -p "$ZIPFILE" "$1" 2>/dev/null | sha256sum | cut -d' ' -f1)
-	[ "$H" = "$(expect_hash "$1")" ] || abort "хеш $1 в zip не сходится со списком — zip битый, перекачай"
+	[ "$H" = "$(expect_hash "$1")" ] || abort "хеш $1 в zip не сходится со списком — повреждён или не читается целиком (проверь копию zip на носителе)"
 }
 entry_hash boot.img
 entry_hash system.apfs
@@ -263,7 +263,7 @@ write_restore_binary() {
 #!/sbin/sh
 # HackiOS davinci — откат на стоковый Android boot из TWRP. Генерируется scripts/make-flashable.sh.
 OUTFD=${2:-1}
-ui_print() { echo "ui_print $1" >&$OUTFD; echo "$1"; }
+ui_print() { echo "ui_print $1" > /proc/self/fd/$OUTFD; echo "$1"; }
 abort() { ui_print "ОШИБКА: $1"; exit 1; }
 ZIPFILE=$3
 [ -n "$ZIPFILE" ] && [ -f "$ZIPFILE" ] || abort "не нашёл zip ($ZIPFILE) — ставь через Install в TWRP"
@@ -281,13 +281,13 @@ cd "$WORKDIR" || abort "cd $WORKDIR"
 unzip -o "$ZIPFILE" sha256sums.txt >/dev/null 2>&1 || abort "в zip нет sha256sums.txt"
 H=$(unzip -p "$ZIPFILE" boot.img 2>/dev/null | sha256sum | cut -d' ' -f1)
 E=$(awk '$2=="boot.img" {print $1}' sha256sums.txt)
-[ -n "$E" ] && [ "$H" = "$E" ] || abort "хеш boot.img в zip не сходится — zip битый, перекачай"
+[ -n "$E" ] && [ "$H" = "$E" ] || abort "хеш boot.img в zip не сходится — повреждён или не читается целиком (проверь копию zip на носителе)"
 GPT_CHANGED=0
 if unzip -l "$ZIPFILE" 2>/dev/null | grep -q "gpt-head.bin"; then
 	for f in gpt-head.bin gpt-tail.bin expect-new-head.bin expect-new-tail.bin; do
 		H=$(unzip -p "$ZIPFILE" "$f" 2>/dev/null | sha256sum | cut -d' ' -f1)
 		E=$(awk -v n="$f" '$2==n {print $1}' sha256sums.txt)
-		[ -n "$E" ] && [ "$H" = "$E" ] || abort "хеш $f в zip не сходится — zip битый, перекачай"
+		[ -n "$E" ] && [ "$H" = "$E" ] || abort "хеш $f в zip не сходится — повреждён или не читается целиком (проверь копию zip на носителе)"
 	done
 	dd if=/dev/block/sda of=cur-head.bin bs=4096 count=6 2>/dev/null || abort "не читается /dev/block/sda"
 	dd if=/dev/block/sda of=cur-tail.bin bs=4096 skip=15304699 count=5 2>/dev/null || abort "не читается хвост GPT"
@@ -340,7 +340,7 @@ write_partition_binary() {
 # Генерируется scripts/make-flashable.sh. Текущая GPT сверяется с эталонной по хешам:
 # если она не стоковая — отказ без записей.
 OUTFD=${2:-1}
-ui_print() { echo "ui_print $1" >&$OUTFD; echo "$1"; }
+ui_print() { echo "ui_print $1" > /proc/self/fd/$OUTFD; echo "$1"; }
 abort() { ui_print "ОШИБКА: $1"; exit 1; }
 ZIPFILE=$3
 [ -n "$ZIPFILE" ] && [ -f "$ZIPFILE" ] || abort "не нашёл zip ($ZIPFILE) — ставь через Install в TWRP"
@@ -381,7 +381,7 @@ write_restoregpt_binary() {
 # Генерируется scripts/make-flashable.sh. Текущая GPT сверяется с эталонной по хешам:
 # если она не та, что ставит Partition-zip, — отказ без записей.
 OUTFD=${2:-1}
-ui_print() { echo "ui_print $1" >&$OUTFD; echo "$1"; }
+ui_print() { echo "ui_print $1" > /proc/self/fd/$OUTFD; echo "$1"; }
 abort() { ui_print "ОШИБКА: $1"; exit 1; }
 ZIPFILE=$3
 [ -n "$ZIPFILE" ] && [ -f "$ZIPFILE" ] || abort "не нашёл zip ($ZIPFILE) — ставь через Install в TWRP"
