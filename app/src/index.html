@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mi9t-hackios — iOS 27 на Xiaomi Mi 9T</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <rect x="8" y="2.5" width="16" height="27" rx="4.5" stroke="currentColor" stroke-width="2.2"/>
+      <circle cx="16" cy="25" r="1.8" fill="currentColor"/>
+      <circle cx="16" cy="6.4" r="1.1" fill="currentColor"/>
+    </svg>
+    <span class="brand-name">mi9t-hackios</span>
+    <span class="chip">iOS 27 · Darwin 27</span>
+  </div>
+  <div class="topbar-right">
+    <span class="chip chip-demo" id="demoChip" hidden>демо-режим в браузере</span>
+    <span class="chip" id="platformChip">…</span>
+    <span class="conn" id="connChip"><span class="dot"></span><span id="connText">adb: не проверено</span></span>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="steps" id="stepsNav">
+    <button class="step is-active" data-step="1"><span class="num">1</span><span class="step-txt"><b>Окружение</b><small>зависимости, IPSW, SDK</small></span></button>
+    <button class="step" data-step="2"><span class="num">2</span><span class="step-txt"><b>Телефон</b><small>прошивки железа, xbl, UEFI</small></span></button>
+    <button class="step" data-step="3"><span class="num">3</span><span class="step-txt"><b>Сборка</b><small>ядро, образ системы</small></span></button>
+    <button class="step" data-step="4"><span class="num">4</span><span class="step-txt"><b>Раздел darwin</b><small>GPT: ужать userdata, +24 ГиБ</small></span></button>
+    <button class="step" data-step="5"><span class="num">5</span><span class="step-txt"><b>Запись</b><small>darwin.json, plan, write</small></span></button>
+    <button class="step" data-step="6"><span class="num">6</span><span class="step-txt"><b>Первый запуск</b><small>сессия iOS 27 с ноутбука</small></span></button>
+    <div class="side-note" id="sideNote">Windows: команды выполняются внутри WSL2 (Ubuntu). Поставь WSL2 заранее: <code>wsl --install</code>.</div>
+  </aside>
+
+  <main class="main">
+    <!-- ШАГ 1 -->
+    <section class="panel step-panel" data-panel="1">
+      <h1>Окружение</h1>
+      <p class="lead">Скрипт сам поставит зависимости, скачает ядро и пакет устройства, theos с SDK,
+      утилиты <code>ipsw</code>/<code>ldid</code>, прошивку iOS 27.2 с серверов Apple (~10 ГБ) и распакует её.
+      Ничего в телефон при этом не пишется.</p>
+      <label class="field"><span>Папка проекта</span><input id="repoPath" type="text" value="~/mi9t-hackios" spellcheck="false"></label>
+      <div class="row">
+        <button class="btn" id="btnEnv">Подготовить окружение</button>
+        <span class="hint">эквивалент: <code>./scripts/install.sh --skip-build</code></span>
+      </div>
+    </section>
+
+    <!-- ШАГ 2 -->
+    <section class="panel step-panel" data-panel="2" hidden>
+      <h1>Телефон: прошивки и UEFI</h1>
+      <p class="lead">Телефон — Android с отладкой по USB или OrangeFox/TWRP по USB.
+      Стянем прошивки железа (GPU и тач) и снимем <code>xbl</code> для сборки UEFI.</p>
+      <div class="row">
+        <button class="btn btn-ghost" id="btnAdbCheck">Проверить adb</button>
+        <button class="btn" id="btnFw">Стянуть прошивки железа</button>
+      </div>
+      <label class="field"><span>Папка EXTRACT (вывод UEFIReader по xbl, шаг 5 гайда)</span>
+        <input id="xblPath" type="text" placeholder="~/xbl-extract" spellcheck="false"></label>
+      <div class="row">
+        <button class="btn btn-ghost" id="btnXblDump">Снять xbl с телефона</button>
+        <button class="btn" id="btnUefi">Продолжить установку с этим EXTRACT</button>
+      </div>
+      <p class="hint">UEFIReader — Windows-программа (.NET): сделай EXTRACT в Windows по docs/BUILD-27.md, шаг 5,
+      затем укажи папку и нажми вторую кнопку — установщик сам дособирает недостающее.</p>
+    </section>
+
+    <!-- ШАГ 3 -->
+    <section class="panel step-panel" data-panel="3" hidden>
+      <h1>Сборка системы</h1>
+      <p class="lead">Ядро, загрузчик, Metal и образы из твоего IPSW. С готовыми файлами из релиза —
+      заметно быстрее: пропускаются самые долгие компиляции.</p>
+      <label class="check"><input type="checkbox" id="optPrebuilt" checked><span><b>Готовые ядро, загрузчик и Metal из релиза</b>
+      <small>образы всё равно собираются из твоего IPSW; файлов Apple в релизе нет</small></span></label>
+      <div class="row">
+        <button class="btn" id="btnBuild">Собрать всё</button>
+        <span class="hint">эквивалент: <code>./scripts/install.sh [--prebuilt]</code></span>
+      </div>
+    </section>
+
+    <!-- ШАГ 4 -->
+    <section class="panel step-panel" data-panel="4" hidden>
+      <h1>Раздел darwin (24 ГиБ)</h1>
+      <p class="lead">Самый осторожный шаг. Нужен <b>полный бэкап вне телефона</b> (флешка/ноутбук):
+      дальше userdata переформатируется. Раздел <code>cust</code> не трогаем.
+      Подробно и с обоснованиями: docs/BUILD-27.md, шаг 6.</p>
+      <div class="row">
+        <button class="btn btn-ghost" id="btnGptRecon">1 · Снять и разобрать GPT</button>
+        <button class="btn btn-ghost" id="btnGptBuild">2 · Собрать новую GPT</button>
+      </div>
+      <div class="row">
+        <button class="btn btn-danger" id="btnGptWrite">3 · Записать GPT в телефон</button>
+        <button class="btn btn-ghost" id="btnRebootRecovery">Перезагрузить recovery</button>
+      </div>
+      <p class="hint">После записи GPT и перезагрузки recovery: Wipe → Format Data → Restore (только Data, с флешки).
+      В приложении эти действия не автоматизируются специально.</p>
+    </section>
+
+    <!-- ШАГ 5 -->
+    <section class="panel step-panel" data-panel="5" hidden>
+      <h1>Запись системы в darwin</h1>
+      <p class="lead">Телефон в OrangeFox, USB подключён. Сначала <code>plan</code> — сверка с телефоном без записи,
+      потом запись с полной проверкой sha256 после прошивки.</p>
+      <div class="grid-form">
+        <label class="field"><span>lun</span><input id="djLun" value="0" spellcheck="false"></label>
+        <label class="field"><span>partition</span><input id="djPart" value="33" spellcheck="false"></label>
+        <label class="field"><span>first</span><input id="djFirst" value="9013248" spellcheck="false"></label>
+        <label class="field"><span>last</span><input id="djLast" value="15304698" spellcheck="false"></label>
+        <label class="field wide"><span>type GUID</span><input id="djType" value="7c3457ef-0000-11aa-aa11-00306543ecac" spellcheck="false"></label>
+        <label class="field wide"><span>unique GUID</span><input id="djUnique" value="4a311851-f8e0-4e0d-8875-8c9e3b88ad68" spellcheck="false"></label>
+        <label class="field wide"><span>node</span><input id="djNode" value="/dev/block/sda33" spellcheck="false"></label>
+      </div>
+      <div class="row">
+        <button class="btn btn-ghost" id="btnJson">Сохранить darwin.json</button>
+        <button class="btn btn-ghost" id="btnSu">Поставить su-шим (OrangeFox)</button>
+      </div>
+      <div class="row">
+        <button class="btn btn-ghost" id="btnPlan">Проверить plan</button>
+        <button class="btn btn-danger" id="btnWrite">Записать систему</button>
+      </div>
+    </section>
+
+    <!-- ШАГ 6 -->
+    <section class="panel step-panel" data-panel="6" hidden>
+      <h1>Первый запуск iOS 27</h1>
+      <p class="lead">Телефон в fastboot (из Android или recovery: <code>adb reboot bootloader</code>),
+      USB 2.0. Всё грузится в RAM с ноутбука; по окончании телефон возвращается в Android.</p>
+      <fieldset class="group">
+        <legend>Длительность сессии</legend>
+        <label class="radio"><input type="radio" name="sess" value="900" checked><span>15 минут</span></label>
+        <label class="radio"><input type="radio" name="sess" value="3600"><span>1 час</span></label>
+        <label class="radio"><input type="radio" name="sess" value="0"><span>Без таймера (стоп вручную)</span></label>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Возможности</legend>
+        <label class="check inline"><input type="checkbox" id="runGpu" checked><span>GPU / Metal</span></label>
+        <label class="check inline"><input type="checkbox" id="runSound" checked><span>Звук (ADSP)</span></label>
+        <label class="check inline"><input type="checkbox" id="runTone"><span>Тест-тон в динамик при загрузке</span></label>
+      </fieldset>
+      <div class="row">
+        <button class="btn" id="btnRun">Запустить iOS 27</button>
+        <button class="btn btn-ghost" id="btnStop">Остановить сессию</button>
+      </div>
+      <p class="hint">Без таймера держи телефон на кабеле и следи за нагревом. Зависание: питание ~15 секунд.</p>
+    </section>
+
+    <div class="progress-wrap" id="progressWrap" hidden>
+      <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
+      <span class="progress-label" id="progressLabel">работает…</span>
+    </div>
+
+    <section class="console-wrap">
+      <div class="console-head">
+        <span>журнал</span>
+        <button class="mini-btn" id="btnClearLog">очистить</button>
+      </div>
+      <pre class="console" id="log" tabindex="0"></pre>
+    </section>
+  </main>
+</div>
+
+<div class="modal-backdrop" id="confirmBackdrop" hidden>
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <h2 id="confirmTitle">Подтверждение</h2>
+    <p id="confirmText"></p>
+    <div class="row modal-row">
+      <button class="btn btn-ghost" id="confirmCancel">Отмена</button>
+      <button class="btn btn-danger" id="confirmOk">Продолжить</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

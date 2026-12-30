@@ -1,0 +1,62 @@
+name: App release (mi9t-hackios desktop)
+
+# Ручной запуск: Actions → "App release (mi9t-hackios desktop)" → Run workflow.
+# Собирает десктопное приложение (Tauri) под Linux и Windows x64 и кладёт
+# бинари в черновик GitHub Release. Фронтенд — статика в app/src, npm-сборка не нужна.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег релиза приложения (например, app-v1.0.0)"
+        type: string
+        default: "app-v1.0.0"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-24.04
+            args: ""
+          - platform: windows-latest
+            args: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Linux Tauri dependencies
+        if: matrix.platform == 'ubuntu-24.04'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev build-essential curl wget file
+
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Node (нужен tauri-action)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build app (Tauri)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          tagName: ${{ inputs.tag }}
+          releaseName: "mi9t-hackios app ${{ inputs.tag }}"
+          releaseBody: "Десктопный установщик mi9t-hackios (iOS 27 на Xiaomi Mi 9T). Linux — .deb/.AppImage, Windows — .msi/.exe (нужен WSL2 с Ubuntu). Запуск помощника: ./scripts/install.sh --prebuilt всё равно скачает готовые ядро/загрузчик/Metal из релиза."
+          releaseDraft: true
+          prerelease: false
+          args: ${{ matrix.args }}
