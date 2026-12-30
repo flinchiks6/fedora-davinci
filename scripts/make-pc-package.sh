@@ -11,6 +11,10 @@
 #   ./scripts/make-pc-package.sh --boot-img=work/persistent/uefi-boot.img \
 #       --system=work/ios27/system27-full.apfs --stock-boot=work/persistent/backup-*/boot.img
 #   ./scripts/make-pc-package.sh --tar            # дополнительно HackiOS-davinci-pc.tar
+#   ./scripts/make-pc-package.sh --tar --no-gpt --no-stock-boot
+#                                                   # ПУБЛИЧНЫЙ пакет: только payload (boot.img + system.apfs).
+#                                                   # Стоковый boot и GPT приложение берёт из бэкапов самого
+#                                                   # телефона пользователя и генерирует новую GPT из них.
 #   ./scripts/make-pc-package.sh --out=/path/to/HackiOS-davinci-pc
 #   ./scripts/make-pc-package.sh --no-gpt         # пакет без разметки GPT (раздел darwin уже должен быть)
 #
@@ -30,6 +34,7 @@ STOCK_BOOT=""
 OUT_DIR="$WORK/pc-flash/HackiOS-davinci-pc"
 MAKE_TAR=0
 NO_GPT=0
+NO_STOCK_BOOT=0
 HAVE_GPT=0
 GPT_HEAD=""
 GPT_TAIL=""
@@ -38,6 +43,7 @@ for a in "$@"; do
 	--dry-run) DRY_RUN=1 ;;
 	--tar) MAKE_TAR=1 ;;
 	--no-gpt) NO_GPT=1 ;;
+	--no-stock-boot) NO_STOCK_BOOT=1 ;;
 	--gpt-head=*) GPT_HEAD="${a#--gpt-head=}" ;;
 	--gpt-tail=*) GPT_TAIL="${a#--gpt-tail=}" ;;
 	--boot-img=*) BOOT_IMG="${a#--boot-img=}" ;;
@@ -145,7 +151,9 @@ if [ "$(fsize "$SYSTEM_IMG" 2>/dev/null || echo 0)" -gt $((20 * 1024 * 1024 * 10
 fi
 
 # стоковый boot для отката: явный или свежий из бэкапов persistent.sh
-if [ -z "$STOCK_BOOT" ]; then
+if [ "$NO_STOCK_BOOT" = "1" ] && [ -z "$STOCK_BOOT" ]; then
+	echo "стоковый boot: пропущен (--no-stock-boot)"
+elif [ -z "$STOCK_BOOT" ]; then
 	for cand in "$WORK"/persistent/backup-*/boot.img "$WORK"/persistent/backup-*/boot_*.img; do
 		[ -s "$cand" ] && STOCK_BOOT="$cand"
 	done
@@ -204,8 +212,8 @@ EOF
 HackiOS davinci — PC-пакет (НЕ TWRP-zip). Содержимое:
 - boot.img       persistent-образ iOS (прошивается приложением с ПК и пишется в boot);
 - system.apfs    образ системы iOS (пишется в раздел darwin);
-- stock-boot.img стоковый Android boot для отката (если есть);
-- gpt-*.bin      стоковая GPT и сгенерированная 33-записная (если в пакете есть разметка);
+- stock-boot.img стоковый Android boot для отката (если в пакете есть; приложение предпочитает boot из бэкапов телефона);
+- gpt-*.bin      стоковая GPT и 33-записная (если в пакете есть разметка; иначе приложение генерирует новую GPT из дампов бэкапов телефона);
 - sha256sums.txt контрольные суммы всех файлов пакета;
 - manifest.txt   описание пакета.
 
@@ -213,7 +221,7 @@ HackiOS davinci — PC-пакет (НЕ TWRP-zip). Содержимое:
 его открывает десктопное приложение mi9t-hackios (app/), которое само с ПК по
 adb/fastboot: проверит пакет и телефон, снимет бэкапы разделов в отдельную папку,
 применит разметку GPT, при необходимости очистит userdata, запишет boot+system
-и так же восстановит Android из бэкапов/GPT пакета. Файлы пакета держать вместе.
+и так же восстановит Android из бэкапов разделов телефона. Файлы пакета держать вместе.
 EOF
 fi
 
@@ -230,6 +238,6 @@ echo
 echo "========================================================================"
 echo " ГОТОВО: PC-пакет: $OUT_DIR"
 [ -n "$TAR_PATH" ] && echo " архив:           $TAR_PATH"
-echo " Дальше: открой приложение mi9t-hackios, на шаге «Архив и бэкап» укажи"
-echo " этот каталог (или .tar), сними бэкапы разделов и жми «Прошить с ПК»."
+echo " Дальше: открой приложение mi9t-hackios, во вкладке «Архив и бэкапы» укажи"
+echo " этот каталог (или .tar); plan прошивки сам снимет бэкапы телефона — жми «Прошить всё с ПК»."
 echo "========================================================================"

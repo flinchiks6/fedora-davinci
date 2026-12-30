@@ -309,8 +309,8 @@ details.adv summary::-webkit-details-marker { display: none; }
     <details class="adv">
       <summary>Для maintainers: как мы собираем и публикуем архив</summary>
       <p class="hint">Образы собираем мы скриптами вне приложения (<code>persistent.sh --img-only …</code>, сборка системы), затем:</p>
-      <p class="hint"><code>./scripts/make-pc-package.sh --tar</code><br>
-      Результат: <code>work/pc-flash/HackiOS-davinci-pc.tar</code> — boot.img, system.apfs, stock-boot.img, GPT-файлы, sha256sums.txt и manifest.txt. Этот файл публикуется публичной ссылкой (релиз-ассет); пользователи его только скачивают — кнопкой выше или вручную в <code>work/pc-flash/downloads/</code>.</p>
+      <p class="hint"><code>./scripts/make-pc-package.sh --tar --no-gpt --no-stock-boot</code><br>
+      Результат: <code>work/pc-flash/HackiOS-davinci-pc.tar</code> — только payload: boot.img, system.apfs, sha256sums.txt и manifest.txt. Стоковый boot и GPT в публичный пакет НЕ кладём: у каждого телефона они свои — приложение снимет их с телефона пользователя в бэкапы, сгенерирует новую GPT из его дампов и восстановит boot именно из его бэкапов. Этот файл публикуется публичной ссылкой (релиз-ассет); пользователи его только скачивают — кнопкой выше или вручную в <code>work/pc-flash/downloads/</code>.</p>
     </details>
   </section>
 
@@ -337,10 +337,10 @@ details.adv summary::-webkit-details-marker { display: none; }
     <div class="kicker">Режим · Восстановить Android</div>
     <h1>Вернуть Android из бэкапов</h1>
     <p class="lead">Восстановление идёт из папки бэкапов разделов (по умолчанию — последний набор <code>latest</code>).
-    Стоковый boot берётся из PC-архива (<code>stock-boot.img</code>), если он там есть, иначе — из бэкапа.</p>
+    Стоковый boot берётся из бэкапов этого телефона (<code>boot.img</code> в наборе) — своей версии прошивки. <code>stock-boot.img</code> из PC-архива используется только если в бэкапах boot.img нет.</p>
     <label class="field"><span>Папка с бэкапами разделов (набор)</span><input id="restorePath" type="text" value="~/mi9t-hackios/work/backups/latest" spellcheck="false"></label>
     <div class="toggles">
-      <label class="check"><input type="checkbox" id="chkRestoreBoot" checked><span>boot — стоковый Android (из архива, иначе из бэкапа)</span></label>
+      <label class="check"><input type="checkbox" id="chkRestoreBoot" checked><span>boot — стоковый Android (из бэкапов телефона; stock-boot из пакета — только запасной)</span></label>
       <label class="check"><input type="checkbox" id="chkRestoreGpt" checked><span>GPT — стоковая 32-записная (убрать darwin, вернуть полный userdata)</span></label>
       <label class="check"><input type="checkbox" id="chkRestoreVbmeta" checked><span>dtbo и vbmeta* — из бэкапа, если есть</span></label>
       <label class="check"><input type="checkbox" id="chkRestoreRecovery"><span>recovery — из бэкапа (перезапишет текущее рекавери)</span></label>
@@ -503,13 +503,13 @@ details.adv summary::-webkit-details-marker { display: none; }
   if (!DEMO) T.event.listen("log", (e) => logLine(String(e.payload)));
   const DEMO_LOGS = {
     adb: ["[demo] adb: телефон найден (recovery)", "[demo] устройство: davinci"],
-    pkgcheck: ["[demo] распаковываю архив…", "[demo] boot.img: OK", "[demo] system.apfs: OK", "[demo] gpt-head-new.bin: OK", "PACKAGE_OK"],
+    pkgcheck: ["[demo] распаковываю архив…", "[demo] boot.img: OK", "[demo] system.apfs: OK", "[demo] manifest.txt (davinci): OK", "PACKAGE_OK"],
     download: ["[demo] скачиваю архив по публичной ссылке…", "[demo] файл сохранён в work/pc-flash/downloads/", "[demo] проверяю архив: boot.img OK, system.apfs OK"],
     backup: ["[demo] снимаю GPT и ключевые разделы с телефона…", "[demo] boot.img, recovery.img, dtbo.img, vbmeta.img сохранены", "[demo] sha256sums.txt записан, latest обновлён"],
     planflash: ["[demo] проверяю пакет, бэкапы и текущую GPT…", "[demo] GPT: стоковая — разметку применю при прошивке", "OK: план прошивки готов."],
     flash: ["[demo] заливаю файлы пакета в /data/media/0/hackios-pc…", "[demo] применяю разметку GPT (33 записи) и перезагружаю recovery…", "[demo] записываю boot.img…", "[demo] записываю system.apfs в darwin (несколько минут)…", "[demo] сверяю хеши после записи…", "OK: iOS прошита с ПК. Дальше — Reboot System."],
     cleanup: ["[demo] fastboot erase userdata…", "[demo] пересоздаю userdata в recovery (make_f2fs)…", "[demo] /data смонтирован, ~28G"],
-    planrestore: ["[demo] проверяю набор бэкапов и текущую GPT…", "[demo] стоковый boot: из архива (stock-boot.img)"],
+    planrestore: ["[demo] проверяю набор бэкапов и текущую GPT…", "[demo] стоковый boot: из бэкапов этого телефона"],
     restore: ["[demo] заливаю образы восстановления в телефон…", "[demo] восстанавливаю boot/dtbo/vbmeta…", "[demo] возвращаю стоковую GPT и перезагружаю recovery…", "[demo] форматирую userdata на полный размер…", "OK: Android восстановлен. Дальше — Reboot System."],
     state: ["[demo] sda32 (userdata): 28907520", "[demo] sda33 (darwin): 25165804", "[demo] /data: ~28G"],
   };
@@ -701,7 +701,7 @@ details.adv summary::-webkit-details-marker { display: none; }
     if (busy) { logLine("подожди: предыдущее действие ещё выполняется", "ln-err"); return false; }
     if (DEMO) {
       flags.pkg = true; save(); applyGates();
-      logLine("[demo] архив проверен: boot.img, system.apfs и GPT-файлы на месте, суммы совпали", "ln-ok");
+      logLine("[demo] архив проверен: boot.img и system.apfs на месте, суммы совпали", "ln-ok");
       return true;
     }
     const input = rawPkg();
@@ -814,10 +814,37 @@ details.adv summary::-webkit-details-marker { display: none; }
     const m = out.match(/GPT_STATE=(\w+)/);
     return m ? m[1] : "unknown";
   }
-  async function pkgGptState() {
-    if (DEMO) return "new";
+  // Новая GPT (33 записи) генерируется приложением из дампов бэкапов САМОГО телефона
+  // (тот же код, что gen_gpt_new в scripts/make-pc-package.sh, — в base64, чтобы не ломать кавычки):
+  // стоковые GPT и boot у каждого davinci свои, в публичном пакете лежит только payload.
+  const GEN_GPT_PY_B64 = "aW1wb3J0IHN0cnVjdCwgdXVpZCwgYmluYXNjaWksIHN5cwpCUz00MDk2OyBMQVNUPTE1MzA0NzAzOyBORU5UPTMzCmg9b3BlbihzeXMuYXJndlsxXSwncmInKS5yZWFkKCk7IHQ9b3BlbihzeXMuYXJndlsyXSwncmInKS5yZWFkKCkKYXNzZXJ0IGxlbihoKT09NipCUyBhbmQgbGVuKHQpPT01KkJTLCAn0LTQsNC80L/RiyBHUFQg0L3QtSDRgtC+0LPQviDRgNCw0LfQvNC10YDQsCAoaGVhZCA2INCx0LvQvtC60L7QsiwgdGFpbCA1KScKaGRyPWJ5dGVhcnJheShoW0JTOjIqQlNdKTsgYXNzZXJ0IGhkcls6OF09PWInRUZJIFBBUlQnLCAn0L3QtdGCIEVGSSBQQVJUINCyIGhlYWQnCmhzPXN0cnVjdC51bnBhY2tfZnJvbSgnPEknLGhkciwxMilbMF0KbXksYWx0PXN0cnVjdC51bnBhY2tfZnJvbSgnPFFRJyxoZHIsMjQpCmZ1LGx1PXN0cnVjdC51bnBhY2tfZnJvbSgnPFFRJyxoZHIsNDApCmVsYmEsbmVudCxlc3o9c3RydWN0LnVucGFja19mcm9tKCc8UUlJJyxoZHIsNzIpCnByaW50KCdwcmltYXJ5OiBNeUxCQScsbXksJ0FsdCcsYWx0LCdGaXJzdFVzYWJsZScsZnUsJ0xhc3RVc2FibGUnLGx1LCdlbnRyaWVzTEJBJyxlbGJhLCdudW0nLG5lbnQsJ3NpemUnLGVzeikKYXNzZXJ0IChteSxhbHQsZWxiYSxuZW50LGVzeixmdSk9PSgxLExBU1QsMiwzMiwxMjgsNiksICdoZWFkINC90LUg0YHRgtC+0LrQvtCy0LDRjyBHUFQgZGF2aW5jaSDQvdCwIDMyINC30LDQv9C40YHQuCcKYXNzZXJ0IGhbMypCUzo2KkJTXT09Ynl0ZXMoMypCUyksICdMQkEzLTUgTk9UIEVNUFRZIC0gYWJvcnQnCmJoX29mZj1Ob25lCmZvciBpIGluIHJhbmdlKDUpOgogICAgaWYgdFtpKkJTOmkqQlMrOF09PWInRUZJIFBBUlQnOiBiaF9vZmY9aSpCUwphc3NlcnQgYmhfb2ZmIGlzIG5vdCBOb25lLCAn0L3QtdGCIGJhY2t1cCBoZWFkZXIg0LIgdGFpbCcKYmg9Ynl0ZWFycmF5KHRbYmhfb2ZmOmJoX29mZitCU10pCmJfbXksYl9hbHQ9c3RydWN0LnVucGFja19mcm9tKCc8UVEnLGJoLDI0KQpiX2VudHM9c3RydWN0LnVucGFja19mcm9tKCc8UScsYmgsNzIpWzBdCnByaW50KCdiYWNrdXA6IE15TEJBJyxiX215LCdBbHQnLGJfYWx0LCdlbnRyaWVzTEJBJyxiX2VudHMsJ251bS9zaXplJyxzdHJ1Y3QudW5wYWNrX2Zyb20oJzxJSScsYmgsODApKQphc3NlcnQgKGJfbXksYl9hbHQpPT0oTEFTVCwxKSwgJ2JhY2t1cCBoZWFkZXIg0L3QtSDQvdCwINC80LXRgdGC0LUnCm9sZF9lbnRfYmxrPWJfZW50cy0xNTMwNDY5OQphc3NlcnQgdFtvbGRfZW50X2JsaypCUzoob2xkX2VudF9ibGsrMSkqQlNdPT1oWzIqQlM6MypCU10sICdiYWNrdXAhPXByaW1hcnkgZW50cmllcycKZm9yIGkgaW4gcmFuZ2UoNSk6CiAgICBpZiBpIG5vdCBpbiAob2xkX2VudF9ibGssIGJoX29mZi8vQlMpOgogICAgICAgIGFzc2VydCB0W2kqQlM6KGkrMSkqQlNdPT1ieXRlcyhCUyksIGYndGFpbCBibG9jayB7aX0gbm90IGVtcHR5JwpkZWYgbmFtZShlKTogcmV0dXJuIGVbNTY6MTI4XS5kZWNvZGUoJ3V0Zi0xNi1sZScsJ2lnbm9yZScpLnJzdHJpcCgnXDAnKQplbnRzPVtieXRlYXJyYXkoaFsyKkJTK2kqMTI4OjIqQlMrKGkrMSkqMTI4XSkgZm9yIGkgaW4gcmFuZ2UobmVudCldCmFzc2VydCBuYW1lKGVudHNbMzBdKT09J2N1c3QnIGFuZCBuYW1lKGVudHNbMzFdKT09J3VzZXJkYXRhJywgJ9C30LDQv9C40YHQuCAzMS8zMiDQvdC1IGN1c3QvdXNlcmRhdGEnCmFzc2VydCBzdHJ1Y3QudW5wYWNrX2Zyb20oJzxRUScsZW50c1szMF0sMzIpPT0oMTUyNDIyNCwxNzg2MzY3KSwgJ2N1c3Qg0L3QtSDQvdCwINGB0LLQvtGR0Lwg0LzQtdGB0YLQtScKYXNzZXJ0IHN0cnVjdC51bnBhY2tfZnJvbSgnPFEnLGVudHNbMzFdLDMyKVswXT09MTc4NjM2OCwgJ3VzZXJkYXRhINC90LUg0L3QsCDRgdCy0L7RkdC8INC80LXRgdGC0LUnCnN0cnVjdC5wYWNrX2ludG8oJzxRJyxlbnRzWzMxXSw0MCw5MDEzMjQ3KSAgICMgc2hyaW5rIHVzZXJkYXRhIGVuZAplPWJ5dGVhcnJheSgxMjgpCmVbMDoxNl09dXVpZC5VVUlEKCc3YzM0NTdlZi0wMDAwLTExYWEtYWExMS0wMDMwNjU0M2VjYWMnKS5ieXRlc19sZQplWzE2OjMyXT11dWlkLlVVSUQoJzRhMzExODUxLWY4ZTAtNGUwZC04ODc1LThjOWUzYjg4YWQ2OCcpLmJ5dGVzX2xlCnN0cnVjdC5wYWNrX2ludG8oJzxRUScsZSwzMiw5MDEzMjQ4LDE1MzA0Njk4KQplWzU2OjY4XT0nZGFyd2luJy5lbmNvZGUoJ3V0Zi0xNi1sZScpCmVudHMuYXBwZW5kKGUpOyBhc3NlcnQgbGVuKGVudHMpPT0zMwphcnI9YicnLmpvaW4oYnl0ZXMoeCkgZm9yIHggaW4gZW50cykubGp1c3QoMTI4KjEyOCxiJ1wwJykKZWNyYz1iaW5hc2NpaS5jcmMzMihhcnJbOjMzKjEyOF0pJjB4ZmZmZmZmZmYKbmg9Ynl0ZWFycmF5KGhkcikKc3RydWN0LnBhY2tfaW50bygnPFEnLG5oLDQ4LDE1MzA0Njk4KTsgc3RydWN0LnBhY2tfaW50bygnPEknLG5oLDgwLE5FTlQpOyBzdHJ1Y3QucGFja19pbnRvKCc8SScsbmgsODgsZWNyYykKc3RydWN0LnBhY2tfaW50bygnPEknLG5oLDE2LDApOyBzdHJ1Y3QucGFja19pbnRvKCc8SScsbmgsMTYsYmluYXNjaWkuY3JjMzIoYnl0ZXMobmhbOmhzXSkpJjB4ZmZmZmZmZmYpCm5iaD1ieXRlYXJyYXkoYmgpCnN0cnVjdC5wYWNrX2ludG8oJzxRUScsbmJoLDQwLDYsMTUzMDQ2OTgpOyBzdHJ1Y3QucGFja19pbnRvKCc8UScsbmJoLDcyLDE1MzA0Njk5KQpzdHJ1Y3QucGFja19pbnRvKCc8SUknLG5iaCw4MCxORU5ULDEyOCk7IHN0cnVjdC5wYWNrX2ludG8oJzxJJyxuYmgsODgsZWNyYykKc3RydWN0LnBhY2tfaW50bygnPEknLG5iaCwxNiwwKTsgc3RydWN0LnBhY2tfaW50bygnPEknLG5iaCwxNixiaW5hc2NpaS5jcmMzMihieXRlcyhuYmhbOmhzXSkpJjB4ZmZmZmZmZmYpCm9wZW4oc3lzLmFyZ3ZbM10sJ3diJykud3JpdGUoaFswOkJTXStieXRlcyhuaCkrYXJyKQpvcGVuKHN5cy5hcmd2WzRdLCd3YicpLndyaXRlKGFycitieXRlcyhuYmgpKQpmb3IgaSBpbiAoMzAsMzEsMzIpOgogICAgZixsPXN0cnVjdC51bnBhY2tfZnJvbSgnPFFRJyxlbnRzW2ldLDMyKQogICAgcHJpbnQoaSsxLCBuYW1lKGVudHNbaV0pLCBmLCBsLCBmJ3soKGwtZisxKSo0MDk2KS8xMDczNzQxODI0Oi4yZn0gR2lCJykKcHJpbnQoJ0dQVC1ORVctT0snKQ==";
+  async function genNewGpt(set) {
+    if (DEMO) { logLine("[demo] новая GPT (33 записи) сгенерирована из дампов бэкапа этого телефона"); return true; }
+    const script = "D=$(mktemp -d); echo " + sq(GEN_GPT_PY_B64) + " | base64 -d > $D/gen_gpt.py && python3 $D/gen_gpt.py " +
+      shPath(set + "/gpt-head.bin") + " " + shPath(set + "/gpt-tail.bin") + " " +
+      shPath(set + "/gpt-head-new.bin") + " " + shPath(set + "/gpt-tail-new.bin") + " 2>&1; echo GEN_GPT_EXIT=$?";
+    const out = await cap(script);
+    logOut(out);
+    if (!/GPT-NEW-OK/.test(out)) {
+      logLine("Не смог сгенерировать новую GPT из дампов бэкапа (" + set + "). Генератор рассчитан на штатную разметку davinci 64 ГБ; на другой ревизии/объёме памяти он остановится по assert. Проверь, что бэкапы сняты именно с этого телефона.", "ln-err");
+      openLogOnError();
+      return false;
+    }
+    logLine("Новая GPT (33 записи) сгенерирована из дампов бэкапов этого телефона: gpt-head-new.bin/gpt-tail-new.bin лежат в наборе.", "ln-ok");
+    return true;
+  }
+  async function newGptRef(set) {
+    // Эталон «новой» GPT: сначала сгенерированная из бэкапов этого телефона,
+    // иначе (старые наборы) — из PC-пакета, если он её содержит.
+    if (DEMO) return ["", ""];
+    const hasSet = /HAS/.test(await cap("test -s " + shPath(set + "/gpt-head-new.bin") + " && test -s " + shPath(set + "/gpt-tail-new.bin") + " && echo HAS"));
+    if (hasSet) return [set + "/gpt-head-new.bin", set + "/gpt-tail-new.bin"];
     const dir = pkgDir();
-    return await gptStateFor(dir + "/gpt-head.bin", dir + "/gpt-tail.bin", dir + "/gpt-head-new.bin", dir + "/gpt-tail-new.bin");
+    if (dir) {
+      const hasPkg = /HAS/.test(await cap("test -s " + shPath(dir + "/gpt-head-new.bin") + " && test -s " + shPath(dir + "/gpt-tail-new.bin") + " && echo HAS"));
+      if (hasPkg) return [dir + "/gpt-head-new.bin", dir + "/gpt-tail-new.bin"];
+    }
+    return ["", ""];
   }
 
   // ---------- данные / очистка userdata ----------
@@ -863,11 +890,10 @@ details.adv summary::-webkit-details-marker { display: none; }
     }
     return !!(okBoot && okSys);
   }
-  async function applyGptNew() {
+  async function applyGptNew(set) {
     const phoneCmd = "umount /data 2>/dev/null; umount /sdcard 2>/dev/null; if mount | grep -q sda32; then echo DATA_STILL_MOUNTED; exit 9; fi; dd if=/tmp/hackios-gpt-head-new.bin of=/dev/block/sda bs=4096 count=6 && dd if=/tmp/hackios-gpt-tail-new.bin of=/dev/block/sda bs=4096 seek=15304699 count=5 && sync && echo GPT_APPLIED";
-    const script = resolvePkgShell() +
-      " && adb push $PKG/gpt-head-new.bin /tmp/hackios-gpt-head-new.bin" +
-      " && adb push $PKG/gpt-tail-new.bin /tmp/hackios-gpt-tail-new.bin" +
+    const script = "adb push " + shPath(set + "/gpt-head-new.bin") + " /tmp/hackios-gpt-head-new.bin" +
+      " && adb push " + shPath(set + "/gpt-tail-new.bin") + " /tmp/hackios-gpt-tail-new.bin" +
       " && adb shell " + sq(phoneCmd) +
       " && adb reboot recovery; " + waitRecoveryShell();
     return await runShell(script, "применяю разметку GPT (33 записи)", "flash");
@@ -921,18 +947,19 @@ details.adv summary::-webkit-details-marker { display: none; }
       }
     }
     flags.backup = true;
-    const state = await pkgGptState();
-    logLine("Текущая GPT по пакету: " + state);
+    if (!await genNewGpt(latest)) { flags.planFlash = false; save(); applyGates(); return false; }
+    const state = await gptStateFor(latest + "/gpt-head.bin", latest + "/gpt-tail.bin", latest + "/gpt-head-new.bin", latest + "/gpt-tail-new.bin");
+    logLine("Текущая GPT (по бэкапам этого телефона): " + state);
     const parts = await phoneCap("cat /proc/partitions | grep -E 'sda32|sda33'; ls -l /dev/block/bootdevice/by-name/darwin 2>/dev/null || true");
     logOut(parts);
     if (state === "unknown") {
-      logLine("Текущая GPT не совпадает ни со стоковой, ни с новой из пакета — прошивка остановлена без записей. Приведи таблицу по docs/BUILD-27.md/RESTORE.md или пересобери пакет с актуальными дампами GPT.", "ln-err");
+      logLine("Текущая GPT не совпадает ни со стоковой из бэкапов этого телефона, ни со сгенерированной новой — прошивка остановлена без записей. Бэкапы должны быть сняты с этого же телефона; стоковую таблицу можно вернуть вкладкой «Восстановить Android» или по docs/BUILD-27.md/RESTORE.md.", "ln-err");
       openLogOnError();
       flags.planFlash = false; save(); applyGates();
       return false;
     }
     if (state === "none" && !/sda33/.test(parts)) {
-      logLine("В пакете нет разметки GPT, а раздела darwin на телефоне нет. Скачай пакет с разметкой GPT по публичной ссылке или создай раздел по гайду.", "ln-err");
+      logLine("GPT не определилась по бэкапам, а раздела darwin на телефоне нет. Сними бэкапы разделов во вкладке «Архив и бэкапы» и попробуй plan ещё раз.", "ln-err");
       openLogOnError();
       flags.planFlash = false; save(); applyGates();
       return false;
@@ -946,7 +973,7 @@ details.adv summary::-webkit-details-marker { display: none; }
   async function flashAll() {
     if (busy) { logLine("подожди: предыдущее действие ещё выполняется", "ln-err"); return; }
     const okConfirm = await confirmAction("Прошить iOS из готового архива с ПК?",
-      "Приложение применит разметку GPT (если нужно), при необходимости очистит userdata, запишет boot и system.apfs и сверит хеши. Данные Android на userdata будут стёрты. Бэкапы разделов с шага 2 должны лежать в: " + backupRoot());
+      "Приложение применит разметку GPT (если нужно), при необходимости очистит userdata, запишет boot и system.apfs и сверит хеши. Данные Android на userdata будут стёрты. Бэкапы разделов из вкладки «Архив и бэкапы» должны лежать в: " + backupRoot());
     if (!okConfirm) return;
     if (DEMO) {
       if (await runShell("true", "прошивка с ПК", "flash")) markDone(3);
@@ -973,12 +1000,16 @@ details.adv summary::-webkit-details-marker { display: none; }
       if (!await pushPkgToData()) return;
     }
 
-    let state = await pkgGptState();
+    const setNow = latestSet();
+    if (!/HAS/.test(await cap("test -s " + shPath(setNow + "/gpt-head-new.bin") + " && test -s " + shPath(setNow + "/gpt-tail-new.bin") + " && echo HAS"))) {
+      if (!await genNewGpt(setNow)) return;
+    }
+    let state = await gptStateFor(setNow + "/gpt-head.bin", setNow + "/gpt-tail.bin", setNow + "/gpt-head-new.bin", setNow + "/gpt-tail-new.bin");
     logLine("GPT перед записью: " + state);
     if (state === "stock") {
-      if (!await applyGptNew()) return;
+      if (!await applyGptNew(setNow)) return;
       if (!await ensureRecovery()) return;
-      state = await pkgGptState();
+      state = await gptStateFor(setNow + "/gpt-head.bin", setNow + "/gpt-tail.bin", setNow + "/gpt-head-new.bin", setNow + "/gpt-tail-new.bin");
       logLine("GPT после перезагрузки: " + state);
     }
     if (state === "unknown") {
@@ -1008,8 +1039,13 @@ details.adv summary::-webkit-details-marker { display: none; }
   $("#btnFlash").addEventListener("click", flashAll);
 
   // ---------- восстановление ----------
-  async function restoreBootSource() {
-    if (DEMO) return "pkg";
+  async function restoreBootSource(set) {
+    // Приоритет — boot из бэкапов ЭТОГО телефона (своя версия прошивки).
+    // stock-boot.img из пакета — только запасной вариант, если в наборе boot.img нет:
+    // он от прошивки, которой собран пакет, и может не совпасть с телефоном.
+    if (DEMO) return "backup";
+    const hasBackup = /HAS/.test(await cap("test -s " + shPath(set + "/boot.img") + " && echo HAS"));
+    if (hasBackup) return "backup";
     const hasPkgStock = /HAS_PKG_STOCK/.test(await cap(resolvePkgShell() + " && test -s $PKG/stock-boot.img && echo HAS_PKG_STOCK"));
     return hasPkgStock ? "pkg" : "backup";
   }
@@ -1030,13 +1066,18 @@ details.adv summary::-webkit-details-marker { display: none; }
       flags.planRestore = false; save(); applyGates();
       return false;
     }
-    const src = await restoreBootSource();
-    logLine("Стоковый boot для восстановления: " + (src === "pkg" ? "из PC-архива (stock-boot.img)" : "из бэкапа разделов"));
+    const src = await restoreBootSource(set);
+    if (src === "backup") logLine("Стоковый boot для восстановления: из бэкапов этого телефона (boot.img в наборе)");
+    else logLine("boot.img в бэкапах нет — беру stock-boot.img из пакета; он подойдёт, только если версия прошивки совпадает с собранной в пакете", "ln-err");
     if ($("#chkRestoreGpt").checked) {
-      const state = await gptStateFor(set + "/gpt-head.bin", set + "/gpt-tail.bin", pkgDir() + "/gpt-head-new.bin", pkgDir() + "/gpt-tail-new.bin");
+      if (!/HAS/.test(await cap("test -s " + shPath(set + "/gpt-head-new.bin") + " && test -s " + shPath(set + "/gpt-tail-new.bin") + " && echo HAS"))) {
+        if (!await genNewGpt(set)) { flags.planRestore = false; save(); applyGates(); return false; }
+      }
+      const ref = await newGptRef(set);
+      const state = await gptStateFor(set + "/gpt-head.bin", set + "/gpt-tail.bin", ref[0], ref[1]);
       logLine("Текущая GPT для восстановления: " + state);
       if (state === "unknown") {
-        logLine("Текущая GPT не совпадает ни со стоковой из бэкапа, ни с новой из пакета — восстановление GPT остановлено без записей.", "ln-err");
+        logLine("Текущая GPT не совпадает ни со стоковой из бэкапа, ни с новой — восстановление GPT остановлено без записей. Сними бэкапы с этого телефона во вкладке «Архив и бэкапы».", "ln-err");
         openLogOnError();
         flags.planRestore = false; save(); applyGates();
         return false;
@@ -1070,7 +1111,7 @@ details.adv summary::-webkit-details-marker { display: none; }
     const slot = (await cap("adb shell getprop ro.boot.slot_suffix")).trim().split("\n").filter(Boolean).pop() || "";
     const jobs = []; // {srcExpr, phoneTmp, partName, label}
     if ($("#chkRestoreBoot").checked) {
-      const srcKind = await restoreBootSource();
+      const srcKind = await restoreBootSource(set);
       jobs.push({
         src: srcKind === "pkg" ? ("$PKG/stock-boot.img") : (shPath(set + "/boot.img")),
         tmp: "/tmp/hackios-restore-boot.img",
@@ -1105,7 +1146,8 @@ details.adv summary::-webkit-details-marker { display: none; }
     }
 
     if ($("#chkRestoreGpt").checked) {
-      const state = await gptStateFor(set + "/gpt-head.bin", set + "/gpt-tail.bin", pkgDir() + "/gpt-head-new.bin", pkgDir() + "/gpt-tail-new.bin");
+      const ref = await newGptRef(set);
+      const state = await gptStateFor(set + "/gpt-head.bin", set + "/gpt-tail.bin", ref[0], ref[1]);
       if (state === "stock") {
         logLine("GPT уже стоковая — пропускаю.");
       } else if (state === "new" || state === "unknown") {
