@@ -26,7 +26,7 @@ jobs:
           ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
           which sdkmanager || ls "$ANDROID_HOME/cmdline-tools/latest/bin" || true
 
-      - name: Ensure SDK packages (tolerant: preinstalled ones are fine)
+      - name: Ensure SDK packages (tolerant, preinstalled ones are fine)
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
