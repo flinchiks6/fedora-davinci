@@ -406,9 +406,10 @@ scripts/davinci.sh run       # телефон в Android или fastboot, под
 > перезагрузок. Изоляция через bench показала рядом: вообще без ramdisk'ов ядро паникует
 > `Failed to mount root device` (@IOKitBSDInit.cpp:956), а с одним
 > payload-root26 монтирует его, но падает `exec of /sbin/launchd failed,
-> errno 2` — тот самый симптом «нет резидентного образа» из bench. То есть
-> настоящий корень md0 — резидентный flashboot-образ, payload-ramdisk его
-> не заменяет. Пока это не
+> errno 2` — тот самый симптом «нет резидентного образа» из bench. С одним
+> резидентным flashboot (без payload-ramdisk'а) ядро стартует без паники.
+> То есть настоящий корень md0 — flashboot-образ, но подан именно
+> резидентно; payload-ramdisk (root26) его не заменяет. Пока это не
 > поддержано в payload upstream, persistent остаётся экспериментом с
 > обязательным тест-boot'ом; рабочий способ — обычный запуск с ПК.
 
