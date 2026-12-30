@@ -210,13 +210,28 @@ jobs:
           # metal.sh подписывает плагин релизным ldid (в git-клоне theos тулчейна нет);
           # шаг установки ldid ниже — только для режима full и идёт позже, поэтому здесь свой.
           if ! command -v ldid >/dev/null 2>&1; then
-            LTAG=$(curl -fsSI -o /dev/null -w '%{url_effective}' https://github.com/ProcursusTeam/ldid/releases/latest 2>/dev/null | sed 's|.*/||' || true)
-            [ -n "$LTAG" ] || { echo "::error title=ldid::cannot resolve ldid release tag"; exit 1; }
-            curl -fsSL --retry 3 "https://github.com/ProcursusTeam/ldid/releases/download/$LTAG/ldid_linux_x86_64" -o "$HOME/.local/bin/ldid"
+            # -L обязателен: без него url_effective остаётся .../releases/latest, sed даёт "latest"
+            # и скачивание уходит на download/latest/... (404, curl exit 22) — так падал run 52741980290.
+            LTAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/ProcursusTeam/ldid/releases/latest 2>/dev/null | sed 's|.*/||' || true)
+            if [ -z "$LTAG" ] || [ "$LTAG" = "latest" ]; then echo "::error title=ldid::cannot resolve ldid release tag ('$LTAG')"; exit 1; fi
+            curl -fsSL --retry 3 "https://github.com/ProcursusTeam/ldid/releases/download/$LTAG/ldid_linux_x86_64" -o "$HOME/.local/bin/ldid" || { echo "::error title=ldid::download failed for tag $LTAG"; exit 1; }
             chmod +x "$HOME/.local/bin/ldid"
           fi
+          # mk-mesa.sh качает тарбол Mesa одним curl без повторов — засейдим его сами с повторами и сверкой sha256
+          MESA_DIR="$GITHUB_WORKSPACE/work/xnu-12377-hakios-deps/build/mesa"
+          mkdir -p "$MESA_DIR"
+          if [ ! -s "$MESA_DIR/mesa-25.0.7.tar.xz" ]; then
+            curl -fL --retry 5 --retry-all-errors -o "$MESA_DIR/mesa-25.0.7.tar.xz" https://archive.mesa3d.org/mesa-25.0.7.tar.xz || { echo "::error title=mesa download::tarball download failed"; exit 1; }
+          fi
+          echo "592272df3cf01e85e7db300c449df5061092574d099da275d19e97ef0510f8a6  $MESA_DIR/mesa-25.0.7.tar.xz" | sha256sum -c - || { echo "::error title=mesa download::sha256 mismatch"; exit 1; }
           if [ -d /usr/lib/llvm-20/bin ]; then export XNU_CLANG_DIR=/usr/lib/llvm-20/bin; fi
-          HAKIOS_METAL_CHIP=618 HAKIOS_METAL_TARGET=out/ios/libhakios-metal.a DARWIN_LLD=1 bash darwin/userland/metal.sh
+          HAKIOS_METAL_CHIP=618 HAKIOS_METAL_TARGET=out/ios/libhakios-metal.a DARWIN_LLD=1 bash darwin/userland/metal.sh || {
+            echo "::error title=metal::build failed, log tails:"
+            for f in "$GITHUB_WORKSPACE/work/ios27/obj/mk-mesa.log" "$MESA_DIR"/meson-setup-*.log "$MESA_DIR"/ninja-*.log; do
+              [ -f "$f" ] && { echo "===== $f"; tail -n 40 "$f"; }
+            done
+            exit 1
+          }
 
       - name: Collect prebuilt assets
         if: inputs.mode == 'prebuilt'
@@ -278,7 +293,7 @@ jobs:
             ok=0
             # tag via the releases/latest redirect (avoids the unauthenticated API rate limit
             # on shared runner IPs); the asset name is predictable: ipsw_<version>_linux_x86_64.tar.gz
-            tag=$(curl -fsSI -o /dev/null -w '%{url_effective}' https://github.com/blacktop/ipsw/releases/latest 2>/dev/null | sed 's|.*/||' || true)
+            tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/blacktop/ipsw/releases/latest 2>/dev/null | sed 's|.*/||' || true)
             if [ -n "$tag" ]; then
               u="https://github.com/blacktop/ipsw/releases/download/$tag/ipsw_${tag#v}_linux_x86_64.tar.gz"
               echo "ipsw asset (constructed): $u"
@@ -309,7 +324,7 @@ jobs:
           if ! command -v ldid >/dev/null 2>&1; then
             mkdir -p "$HOME/.local/bin"
             ok=0
-            tag=$(curl -fsSI -o /dev/null -w '%{url_effective}' https://github.com/ProcursusTeam/ldid/releases/latest 2>/dev/null | sed 's|.*/||' || true)
+            tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/ProcursusTeam/ldid/releases/latest 2>/dev/null | sed 's|.*/||' || true)
             if [ -n "$tag" ]; then
               u="https://github.com/ProcursusTeam/ldid/releases/download/$tag/ldid_linux_x86_64"
               echo "ldid asset (constructed): $u"
