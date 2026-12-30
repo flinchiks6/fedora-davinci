@@ -72,6 +72,13 @@ for a in "$@"; do
 done
 [ ${#PASSTHRU[@]} -eq 0 ] || echo "ВНИМАНИЕ: неизвестные аргументы проигнорированы: ${PASSTHRU[*]}" >&2
 
+# Пути файлов от пользователя — в абсолютные: дальше run_in делает cd в дерево
+# ядра, и относительный --ramdisk=work/... там не найдётся (mkpayload упадёт).
+abspath() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
+[ -n "$RAMDISK_FILE" ] && RAMDISK_FILE=$(abspath "$RAMDISK_FILE")
+[ -n "${KERNEL_BIN:-}" ] && KERNEL_BIN=$(abspath "$KERNEL_BIN")
+[ -n "${LOADER_EFI:-}" ] && LOADER_EFI=$(abspath "$LOADER_EFI")
+
 if [ "$SKIP_BACKUP" = "1" ] && [ "$YES_MODE" != "1" ] && [ "$DRY_RUN" != "1" ]; then
 	echo "ОШИБКА: --skip-backup требует --yes (ты осознанно подтверждаешь: стоковый boot не сохранён)" >&2
 	exit 1
