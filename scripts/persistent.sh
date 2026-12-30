@@ -20,6 +20,11 @@
 #   ./scripts/persistent.sh                собрать, протестировать, прошить
 #   ./scripts/persistent.sh --yes          без вопросов (всё равно с бэкапом и тестом)
 #   ./scripts/persistent.sh --ramdisk=FILE ramdisk для payload (по умолчанию flashboot.apfs)
+#   ./scripts/persistent.sh --resident=FILE flashboot как resident-образ (entry
+#                          'resident' в payload; нужен loader с патчем
+#                          patches/hakios-loader-resident-payload.patch, без него
+#                          entry игнорируется). С ним ramdisk по умолчанию — root26
+#                          (конфигурация bench: md0=resident, md1=root26).
 #   ./scripts/persistent.sh --boot-args="gpu=1 metal=1 ..."  доп. аргументы загрузки
 #   ./scripts/persistent.sh --run-secs=N   через N секунд ядро вернётся и телефон
 #                                          перезагрузится в iOS снова (0 = без таймера)
@@ -50,6 +55,7 @@ YES_MODE=0
 SKIP_TEST_BOOT=0
 SKIP_BACKUP=0
 RAMDISK_FILE=""
+RESIDENT_FILE=""
 EXTRA_BOOT_ARGS="gpu=1 metal=1 metal_procs=backboardd adsp=1 sound=3"   # рекомендованный запуск (BUILD-27); переопределяется --boot-args=
 RUN_SECS=${RUN_SECS:-0}
 declare -a PASSTHRU=()
@@ -62,6 +68,7 @@ for a in "$@"; do
 	--skip-backup) SKIP_BACKUP=1 ;;
 	--run-secs=*) RUN_SECS="${a#--run-secs=}" ;;
 	--ramdisk=*) RAMDISK_FILE="${a#--ramdisk=}" ;;
+	--resident=*) RESIDENT_FILE="${a#--resident=}" ;;
 	--boot-args=*) EXTRA_BOOT_ARGS="${a#--boot-args=}" ;;
 	--help | -h)
 		sed -n '2,38p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -76,6 +83,7 @@ done
 # ядра, и относительный --ramdisk=work/... там не найдётся (mkpayload упадёт).
 abspath() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
 [ -n "$RAMDISK_FILE" ] && RAMDISK_FILE=$(abspath "$RAMDISK_FILE")
+[ -n "$RESIDENT_FILE" ] && RESIDENT_FILE=$(abspath "$RESIDENT_FILE")
 [ -n "${KERNEL_BIN:-}" ] && KERNEL_BIN=$(abspath "$KERNEL_BIN")
 [ -n "${LOADER_EFI:-}" ] && LOADER_EFI=$(abspath "$LOADER_EFI")
 
@@ -182,12 +190,18 @@ LOADER_EFI="${LOADER_EFI:-$(first_existing \
 	"$KERNEL_DIR/arch/arm64/boot/loader.efi" || true)}"
 need_file "${LOADER_EFI:-$KERNEL_DIR/arch/arm64/boot/loader-davinci.efi}" "загрузчик: arch/arm64/boot/build.sh в дереве ядра (davinci.sh build) или prebuilt"
 
+if [ -n "$RESIDENT_FILE" ]; then
+	need_file "$RESIDENT_FILE" "resident-образ (обычно $IOS_DIR/flashboot.apfs)"
+fi
 if [ -z "$RAMDISK_FILE" ]; then
-	# В payload one-shot режима ramdisk-entry становится корнем md0. В bench
-	# эту роль играет flashboot.apfs (резидентный образ), а root26-darwin.apfs
-	# монтируется вторым (/hakios, md1) — корнем md0 он быть не должен:
-	# с ним ядро стартует (jumping to kernel) и встаёт на логе loader.
-	RAMDISK_FILE=$(first_existing "$IOS_DIR/flashboot.apfs" "$IOS_DIR/root26-darwin.apfs" "$IOS_DIR/root.apfs" || true)
+	if [ -n "$RESIDENT_FILE" ]; then
+		# Конфигурация bench: корень md0 — resident-образ, payload ramdisk — md1 (/hakios).
+		RAMDISK_FILE=$(first_existing "$IOS_DIR/root26-darwin.apfs" "$IOS_DIR/root.apfs" || true)
+	else
+		# Без resident один payload-ramdisk становится корнем md0, но GUI всё равно
+		# не поднимется (нужен второй образ md1) — эксперимент, см. BUILD-27.
+		RAMDISK_FILE=$(first_existing "$IOS_DIR/flashboot.apfs" "$IOS_DIR/root26-darwin.apfs" "$IOS_DIR/root.apfs" || true)
+	fi
 fi
 need_file "${RAMDISK_FILE:-$IOS_DIR/flashboot.apfs}" "ramdisk собирается из твоего IPSW (davinci.sh build); другой файл: --ramdisk=FILE"
 
@@ -224,6 +238,7 @@ fi
 echo "kernel:  ${KERNEL_BIN:-<нет>}"
 echo "loader:  ${LOADER_EFI:-<нет>}"
 echo "ramdisk: ${RAMDISK_FILE:-<нет>}"
+[ -n "$RESIDENT_FILE" ] && echo "resident: $RESIDENT_FILE (нужен loader с patches/hakios-loader-resident-payload.patch)"
 echo "bootargs платы: ${BOARD_ARGS:-<пусто>}${CPUS:+ cpus=$CPUS}"
 echo "дополнительно: ${EXTRA_BOOT_ARGS:-<нет>}  run-secs: $RUN_SECS"
 
@@ -294,13 +309,13 @@ if [ -n "$IDENTITY_BLOB" ] && [ "$IDENTITY_BLOB" != "$IDENT_SRC" ]; then
 fi
 
 if [ "$DRY_RUN" = "1" ]; then
-	echo "[dry-run] (cd $KERNEL_DIR && python3 arch/arm64/boot/mkpayload.py -o $OUT_DIR/payload.bin loader.efi=${LOADER_EFI:-<loader>} kernel=${KERNEL_BIN:-<kernel>} ramdisk=${RAMDISK_FILE:-<ramdisk>} ${IDENTITY_BLOB:+identity=$IDENTITY_BLOB} --cmdline \"$CMDLINE\")"
+	echo "[dry-run] (cd $KERNEL_DIR && python3 arch/arm64/boot/mkpayload.py -o $OUT_DIR/payload.bin loader.efi=${LOADER_EFI:-<loader>} kernel=${KERNEL_BIN:-<kernel>} ramdisk=${RAMDISK_FILE:-<ramdisk>} ${RESIDENT_FILE:+resident=$RESIDENT_FILE} ${IDENTITY_BLOB:+identity=$IDENTITY_BLOB} --cmdline \"$CMDLINE\")"
 	echo "[dry-run] (cd $KERNEL_DIR && python3 arch/arm64/boot/mkboot.py --board davinci --uefi $UEFI_DIR -p $OUT_DIR/payload.bin -o $OUT_IMG)"
 else
 	# размер payload — до сборки: резерв в UEFI всего 64 МиБ, mkboot всё равно откажет,
 	# но с разбивкой по файлам понятнее, что именно не влезает.
 	TOTAL=0
-	for f in "$LOADER_EFI" "$KERNEL_BIN" "$RAMDISK_FILE" ${IDENTITY_BLOB:+"$IDENTITY_BLOB"}; do
+	for f in "$LOADER_EFI" "$KERNEL_BIN" "$RAMDISK_FILE" ${RESIDENT_FILE:+"$RESIDENT_FILE"} ${IDENTITY_BLOB:+"$IDENTITY_BLOB"}; do
 		[ -n "$f" ] && [ -f "$f" ] && TOTAL=$((TOTAL + $(stat -c %s "$f")))
 	done
 	echo "payload по частям: loader+kernel+ramdisk+identity ≈ $TOTAL байт (резерв 64 МиБ = $PAYLOAD_MAX)"
@@ -311,6 +326,7 @@ else
 	fi
 	run_in "$KERNEL_DIR" python3 arch/arm64/boot/mkpayload.py -o "$OUT_DIR/payload.bin" \
 		loader.efi="$LOADER_EFI" kernel="$KERNEL_BIN" ramdisk="$RAMDISK_FILE" \
+		${RESIDENT_FILE:+resident="$RESIDENT_FILE"} \
 		${IDENTITY_BLOB:+identity="$IDENTITY_BLOB"} --cmdline "$CMDLINE"
 	run_in "$KERNEL_DIR" python3 arch/arm64/boot/mkboot.py --board davinci --uefi "$UEFI_DIR" \
 		-p "$OUT_DIR/payload.bin" -o "$OUT_IMG"
