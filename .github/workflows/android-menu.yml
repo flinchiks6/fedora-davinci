@@ -1,0 +1,58 @@
+name: Android menu APK
+
+# Ручной запуск: собирает меню для телефона (android-app/) и прикладывает
+# APK к релизу app-v1.0.0. Сборка без Gradle: aapt2 + javac + d8 + apksigner.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build APK (aapt2 + javac + d8, no Gradle)
+        run: |
+          set -e
+          BT=$ANDROID_HOME/build-tools/34.0.0
+          JAR=$ANDROID_HOME/platforms/android-34/android.jar
+          mkdir -p out gen out/dex
+          $BT/aapt2 compile --dir android-app/res -o out/res.zip
+          $BT/aapt2 link -o out/app-unsigned.apk -I $JAR \
+            --manifest android-app/AndroidManifest.xml --java gen out/res.zip
+          javac -encoding UTF-8 -cp $JAR -d out/classes $(find android-app/src gen -name '*.java')
+          $BT/d8 --lib $JAR --output out/dex $(find out/classes -name '*.class')
+          (cd out/dex && zip -q ../app-unsigned.apk classes.dex)
+          $BT/zipalign -p -f 4 out/app-unsigned.apk out/app-aligned.apk
+          keytool -genkeypair -keystore out/debug.keystore -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US"
+          $BT/apksigner sign --ks out/debug.keystore --ks-pass pass:android \
+            --key-pass pass:android --out mi9t-hackios-android.apk out/app-aligned.apk
+          $BT/apksigner verify mi9t-hackios-android.apk
+          ls -lh mi9t-hackios-android.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mi9t-hackios-android
+          path: mi9t-hackios-android.apk
+
+      - name: Attach APK to app-v1.0.0 release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: app-v1.0.0
+          files: mi9t-hackios-android.apk
