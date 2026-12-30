@@ -403,10 +403,12 @@ scripts/davinci.sh run       # телефон в Android или fastboot, под
 >
 > **Известная проблема (найдена 2026-12-30):** на davinci one-shot образ пока
 > не доходит до рабочего стола — экран замирает на логе loader, дальше цикл
-> перезагрузок. Изоляция через bench показала рядом: без резидентного
-> flashboot-образа ядро паникует `Failed to mount root device`
-> (@IOKitBSDInit.cpp), а обычный payload-ramdisk резидентный образ не
-> заменяет. То есть корню md0 нужен именно resident-образ. Пока это не
+> перезагрузок. Изоляция через bench показала рядом: вообще без ramdisk'ов ядро паникует
+> `Failed to mount root device` (@IOKitBSDInit.cpp:956), а с одним
+> payload-root26 монтирует его, но падает `exec of /sbin/launchd failed,
+> errno 2` — тот самый симптом «нет резидентного образа» из bench. То есть
+> настоящий корень md0 — резидентный flashboot-образ, payload-ramdisk его
+> не заменяет. Пока это не
 > поддержано в payload upstream, persistent остаётся экспериментом с
 > обязательным тест-boot'ом; рабочий способ — обычный запуск с ПК.
 
