@@ -1,4 +1,4 @@
-![iOS 27 Running On A Xiaomi Mi 9T](assets/banner-ios27-v3.jpg)
+![iOS 27 Running On A Xiaomi Mi 9T](assets/banner-ios27-v4.jpg)
 
 # Running iOS 27 on the Xiaomi Mi 9T
 
