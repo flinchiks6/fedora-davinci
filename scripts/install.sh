@@ -91,6 +91,12 @@ detect_family() {
 	fi
 }
 
+case "$(uname -s)" in
+MSYS* | MINGW* | CYGWIN*)
+	die "Похоже на Git Bash / MSYS2. Сборке нужен настоящий Linux: в Windows приложение mi9t-hackios само поставит WSL2 Ubuntu одной кнопкой (шаг 1), в Linux всё работает нативно."
+	;;
+esac
+
 FAMILY=$(detect_family)
 
 if [ "$FAMILY" = "box" ]; then

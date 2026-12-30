@@ -238,6 +238,12 @@ details.adv summary::-webkit-details-marker { display: none; }
     <p class="lead">Приложение само скачает программы для сборки и официальную прошивку iOS 27.2
     с серверов Apple (~10 ГБ — это самая долгая часть). Телефон пока не нужен.
     Займёт 10–25 минут: можно просто подождать, компьютер сделает всё сам.</p>
+    <div class="wsl-box" id="wslBox" hidden>
+      <b>Windows: сначала — среда Linux одной кнопкой</b>
+      <p>Сборке нужен Linux. Приложение само поставит Ubuntu внутрь Windows — тебе останется один раз придумать пароль пользователя Linux в открывшемся окне.</p>
+      <div class="st-row"><span class="st-dot" id="dotWsl"></span><span class="st-text" id="wslStatus">WSL: проверяю…</span></div>
+      <button class="btn btn-ghost" id="btnWslInstall">Установить среду одной кнопкой</button>
+    </div>
     <ul class="checklist">
       <li>Программы для сборки (поставятся сами)</li>
       <li>Прошивка iOS 27.2 с серверов Apple и её распаковка</li>
@@ -657,6 +663,47 @@ for i in range(n):
     $("#connText").textContent = text;
   }
 
+  // ---------- Windows: автопостановка WSL2 одной кнопкой ----------
+  async function initWindowsWsl() {
+    const isWin = /Win/i.test(navigator.userAgent + " " + (navigator.platform || ""))
+      || $("#platformChip").textContent.includes("Windows");
+    if (!isWin) return;
+    $("#wslBox").hidden = false;
+    if (DEMO) { $("#wslStatus").textContent = "WSL: в демо не проверяется — в приложении кнопка поставит среду сама"; return; }
+    try {
+      const st = String(await T.core.invoke("wsl_status"));
+      const has = /ubuntu/i.test(st);
+      $("#dotWsl").classList.toggle("on", has);
+      $("#wslStatus").innerHTML = has ? "WSL: <b>Ubuntu уже установлена</b>" : "WSL: <b>ещё не установлена</b>";
+      $("#btnWslInstall").textContent = has ? "Открыть Ubuntu (если ещё не настроена)" : "Установить среду одной кнопкой";
+      $("#btnWslInstall").dataset.mode = has ? "open" : "install";
+    } catch (e) {
+      $("#wslStatus").textContent = "WSL: не удалось проверить";
+    }
+  }
+  $("#btnWslInstall").addEventListener("click", async () => {
+    const mode = $("#btnWslInstall").dataset.mode || "install";
+    if (DEMO) {
+      logLine("$ wsl --install -d Ubuntu", "ln-cmd");
+      await fakeRun(["[demo] ставлю Ubuntu в WSL2 — это пара минут…", "[demo] готово. Откроется Ubuntu: придумай пароль (символы не отображаются — это нормально)"]);
+      return;
+    }
+    try {
+      if (mode === "install") {
+        logLine("$ wsl --install -d Ubuntu --no-launch", "ln-cmd");
+        logLine("Ставлю Ubuntu в WSL2 — может занять несколько минут…", "");
+        const out = String(await T.core.invoke("run_native", { script: "wsl --install -d Ubuntu --no-launch" }));
+        if (out.trim()) logLine(out.trim(), "");
+      }
+      await T.core.invoke("run_native", { script: "start \"\" wsl -d Ubuntu" });
+      logLine("Открылось окно Ubuntu: придумай пароль пользователя Linux (вводимые символы не отображаются — это нормально) и нажми Enter. Потом вернись сюда и жми большую кнопку ниже.", "ln-ok");
+      $("#dotWsl").classList.add("on");
+      $("#wslStatus").innerHTML = "WSL: <b>Ubuntu установлена</b>";
+    } catch (e) {
+      logLine("ошибка WSL: " + e, "ln-err"); openLogOnError();
+    }
+  });
+
   // ---------- wiring ----------
   $("#btnEnv").addEventListener("click", async () => {
     if (await runShell("cd " + repo() + " && ./scripts/install.sh --skip-build", "подготовка компьютера", "env")) markDone(1);
@@ -801,6 +848,7 @@ for i in range(n):
 
   // ---------- boot ----------
   initPlatform();
+  initWindowsWsl();
   logLine(DEMO ? "Это демо в браузере: кнопки показывают, как всё будет работать." : "mi9t-hackios: готово. Идём по шагам сверху вниз.", "ln-ok");
   gotoStep(1);
   applyGates();
