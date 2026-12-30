@@ -20,16 +20,28 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      - name: Locate Android SDK (preinstalled on the runner)
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" "$ANDROID_HOME/build-tools"
+          which sdkmanager || ls "$ANDROID_HOME/cmdline-tools/latest/bin" || true
 
-      - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Ensure SDK packages (tolerant: preinstalled ones are fine)
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          yes | sdkmanager "platforms;android-34" "build-tools;34.0.0" || true
 
       - name: Build APK (aapt2 + javac + d8, no Gradle)
         run: |
           set -e
-          BT=$ANDROID_HOME/build-tools/34.0.0
-          JAR=$ANDROID_HOME/platforms/android-34/android.jar
+          JAR=$(find $ANDROID_HOME/platforms -maxdepth 2 -name android.jar | sort -V | tail -1)
+          BTV=$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
+          BT=$ANDROID_HOME/build-tools/$BTV
+          echo "platform jar: $JAR"
+          echo "build-tools: $BT"
+          test -f "$JAR"
+          test -x "$BT/aapt2"
           mkdir -p out gen out/dex
           $BT/aapt2 compile --dir android-app/res -o out/res.zip
           $BT/aapt2 link -o out/app-unsigned.apk -I $JAR \
