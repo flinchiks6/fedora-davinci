@@ -221,11 +221,9 @@ SLOT_SIZE=""
 if [ "$SKIP_BACKUP" = "1" ]; then
 	warn "--skip-backup: стоковый boot НЕ сохраняю. Откат прошивки может стать недоступен!"
 else
-	say "Шаг 2/5: бэкап стокового boot_a и boot_b с телефона (adb root)"
+	say "Шаг 2/5: бэкап стокового boot с телефона (adb root; boot_a/boot_b или один boot)"
 	if [ "$DRY_RUN" = "1" ]; then
-		echo "[dry-run] adb exec-out su -c 'cat /dev/block/bootdevice/by-name/boot_a' > $BACKUP_DIR/boot_a.img"
-		echo "[dry-run] adb exec-out su -c 'cat /dev/block/bootdevice/by-name/boot_b' > $BACKUP_DIR/boot_b.img"
-		echo "[dry-run] (cd $BACKUP_DIR && sha256sum boot_a.img boot_b.img > SHA256SUMS)"
+		echo "[dry-run] посмотреть by-name, снять boot/boot_a/boot_b (что реально есть) в $BACKUP_DIR + SHA256SUMS"
 	else
 		command -v adb >/dev/null || die "нет adb — поставь platform-tools (install.sh шаг зависимостей их ставит)"
 		adb get-state >/dev/null 2>&1 || die "телефон не виден по adb. Подключи, включи отладку по USB, разреши этому компьютеру (и root для su)."
@@ -240,22 +238,32 @@ else
 			die "нужен root: бэкап boot читается только root'ом. В Android — Magisk/su; в OrangeFox adb уже root, просто запусти скрипт оттуда. Либо --skip-backup --yes на свой страх."
 		fi
 		mkdir -p "$BACKUP_DIR"
-		for s in a b; do
-			for p in "/dev/block/bootdevice/by-name/boot_$s" "/dev/block/by-name/boot_$s"; do
-				if adb shell "${SU_CMD[@]}" "test -e $p" >/dev/null 2>&1; then
-					echo "снимаю boot_$s: $p"
-					adb exec-out "${SU_CMD[@]}" "cat $p" > "$BACKUP_DIR/boot_$s.img"
-					break
-				fi
-			done
-			[ -s "$BACKUP_DIR/boot_$s.img" ] || die "не снялся boot_$s — бэкап неполный, остановился. Откат без него не гарантирован."
+		# Разделы boot бывают по-разному: A/B (boot_a+boot_b) или один boot
+		# (davinci — без A/B). Снимаем то, что РЕАЛЬНО есть в by-name.
+		BYNAME=""
+		for d in /dev/block/bootdevice/by-name /dev/block/by-name; do
+			if adb shell "${SU_CMD[@]}" "test -d $d" >/dev/null 2>&1; then
+				BYNAME=$d
+				break
+			fi
 		done
-		SIZE_A=$(stat -c %s "$BACKUP_DIR/boot_a.img")
-		SIZE_B=$(stat -c %s "$BACKUP_DIR/boot_b.img")
-		[ "$SIZE_A" = "$SIZE_B" ] || die "размеры слотов разошлись ($SIZE_A vs $SIZE_B) — что-то не так, остановился"
-		SLOT_SIZE=$SIZE_A
-		(cd "$BACKUP_DIR" && sha256sum boot_*.img > SHA256SUMS)
-		echo "бэкап: $BACKUP_DIR (boot_a/boot_b по $((SLOT_SIZE / 1024 / 1024)) МиБ, sha256 в SHA256SUMS)"
+		[ -n "$BYNAME" ] || die "не нашёл каталог by-name устройств — бэкап невозможен, остановился"
+		PARTS=$(adb shell "${SU_CMD[@]}" "ls $BYNAME" 2>/dev/null | tr -d '\r' | tr ' ' '\n' | grep -E '^boot(_[ab])?$' || true)
+		[ -n "$PARTS" ] || die "в $BYNAME нет разделов boot/boot_a/boot_b — бэкап невозможен, остановился"
+		echo "разделы boot на телефоне: $(echo $PARTS | tr '\n' ' ')"
+		for part in $PARTS; do
+			echo "снимаю $part: $BYNAME/$part"
+			adb exec-out "${SU_CMD[@]}" "cat $BYNAME/$part" > "$BACKUP_DIR/$part.img"
+			[ -s "$BACKUP_DIR/$part.img" ] || die "не снялся $part — бэкап неполный, остановился. Откат без него не гарантирован."
+		done
+		printf '%s\n' $PARTS > "$BACKUP_DIR/partitions.txt"
+		SLOT_SIZE=$(stat -c %s "$BACKUP_DIR/$(echo "$PARTS" | head -n 1).img")
+		for part in $PARTS; do
+			SZ=$(stat -c %s "$BACKUP_DIR/$part.img")
+			[ "$SZ" = "$SLOT_SIZE" ] || die "размеры разделов разошлись ($part: $SZ, остальные: $SLOT_SIZE) — что-то не так, остановился"
+		done
+		(cd "$BACKUP_DIR" && sha256sum ./*.img > SHA256SUMS)
+		echo "бэкап: $BACKUP_DIR ($(echo $PARTS | tr '\n' ' ')— по $((SLOT_SIZE / 1024 / 1024)) МиБ, sha256 в SHA256SUMS)"
 		echo "СОХРАНИ КОПИЮ ЭТОГО КАТАЛОГА НЕ ТОЛЬКО НА ЭТОМ ДИСКЕ (надёжнее на флешку/second disk)."
 	fi
 fi
@@ -338,10 +346,10 @@ EOF
 fi
 
 # ---------------------------------------------------------------- прошивка
-say "Шаг 5/5: прошивка uefi-boot.img в активный слот boot"
+say "Шаг 5/5: прошивка uefi-boot.img в раздел boot"
 if [ "$DRY_RUN" = "1" ]; then
-	echo "[dry-run] fastboot getvar current-slot; fastboot flash boot_<slot> $OUT_IMG; fastboot reboot"
-	echo "[dry-run] откат: fastboot flash boot_<slot> $BACKUP_DIR/boot_<slot>.img"
+	echo "[dry-run] определить раздел (boot_<slot> на A/B или boot) и fastboot flash <раздел> $OUT_IMG; fastboot reboot"
+	echo "[dry-run] откат: fastboot flash <раздел> $BACKUP_DIR/<раздел>.img"
 else
 	echo "Перевожу телефон в fastboot: если он сейчас в iOS — удержание питания ~15 с (выкл), затем Vol Down + Power."
 	for _ in $(seq 1 90); do
@@ -352,17 +360,37 @@ else
 		die "телефон в fastboot не появился. Образ собран ($OUT_IMG), не прошит. Когда телефон будет в fastboot — запусти скрипт ещё раз (или прошей руками, команды ниже)."
 	SLOT=$(fastboot getvar current-slot 2>&1 | sed -n 's/.*current-slot: *//p' | tr -d '\r')
 	[ -n "$SLOT" ] || SLOT=$(fastboot getvar slot-current 2>&1 | sed -n 's/.*slot-current: *//p' | tr -d '\r')
-	[ "$SLOT" = "a" ] || [ "$SLOT" = "b" ] || die "не понял активный слот (getvar дал '$SLOT') — остановился, ничего не пишу"
-	echo "активный слот: boot_$SLOT"
-	confirm "Прошить $OUT_IMG в boot_$SLOT? abl и fastboot не трогаются, откат — flash стокового бэкапа." ||
+	if [ "$SLOT" = "a" ] || [ "$SLOT" = "b" ]; then
+		TARGET="boot_$SLOT"
+	else
+		TARGET="boot"
+	fi
+	# если бэкап снимался — сверяемся с тем, что реально есть на телефоне
+	if [ -f "$BACKUP_DIR/partitions.txt" ]; then
+		if grep -qx "$TARGET" "$BACKUP_DIR/partitions.txt"; then
+			:
+		elif grep -qx "boot" "$BACKUP_DIR/partitions.txt"; then
+			TARGET="boot"
+		else
+			die "раздел $TARGET не найден в бэкапе ($BACKUP_DIR/partitions.txt) — остановился, ничего не пишу"
+		fi
+	fi
+	echo "раздел назначения: $TARGET"
+	confirm "Прошить $OUT_IMG в $TARGET? abl и fastboot не трогаются, откат — flash стокового бэкапа." ||
 		die "отменено перед прошивкой. Образ: $OUT_IMG. Бэкап: ${BACKUP_DIR:-<пропущен>}"
-	run fastboot flash "boot_$SLOT" "$OUT_IMG"
+	run fastboot flash "$TARGET" "$OUT_IMG"
 	run fastboot reboot
 	# памятка отката рядом с бэкапом и на экране
-	ROLLBACK_TXT="Откат persistent (телефон: выкл -> Vol Down + Power -> fastboot, ПК по USB):
-  fastboot flash boot_$SLOT $BACKUP_DIR/boot_$SLOT.img
+	if [ "$SKIP_BACKUP" = "1" ]; then
+		ROLLBACK_TXT="Откат persistent (бэкап boot пропускался!): телефон выкл -> Vol Down + Power -> fastboot, ПК по USB:
+  fastboot flash $TARGET <стоковый boot.img твоей версии прошивки davinci>
+  fastboot reboot"
+	else
+		ROLLBACK_TXT="Откат persistent (телефон: выкл -> Vol Down + Power -> fastboot, ПК по USB):
+  fastboot flash $TARGET $BACKUP_DIR/$TARGET.img
   fastboot reboot
 После этого телефон грузит стоковый Android как раньше."
+	fi
 	echo "$ROLLBACK_TXT" > "$OUT_DIR/ROLLBACK.txt"
 	cat <<EOF
 
