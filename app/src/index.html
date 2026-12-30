@@ -554,6 +554,7 @@ details.adv summary::-webkit-details-marker { display: none; }
     try { return String(await T.core.invoke("run_shell_capture", { script })); }
     catch (e) { return ""; }
   }
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   function logOut(out) {
     String(out || "").split("\n").forEach((l) => { if (l.trim()) logLine(l.trim()); });
   }
@@ -643,6 +644,7 @@ details.adv summary::-webkit-details-marker { display: none; }
 
   // ---------- телефон ----------
   async function checkAdb() {
+    if (busy) { logLine("подожди: предыдущее действие ещё выполняется", "ln-err"); return false; }
     if (DEMO) {
       flags.adb = true; save(); applyGates();
       setConn(true, "телефон: подключён");
@@ -650,40 +652,66 @@ details.adv summary::-webkit-details-marker { display: none; }
       markDone(1);
       return true;
     }
-    logLine("$ adb devices; fastboot devices; adb shell getprop ro.product.device", "ln-cmd");
-    const out = await cap("adb devices; fastboot devices; adb shell getprop ro.product.device 2>/dev/null; adb shell getprop ro.boot.slot_suffix 2>/dev/null");
-    logOut(out);
-    const lines = out.split("\n").map((l) => l.trim()).filter(Boolean);
-    const hasAdb = lines.some((l) => /\t(device|recovery)$/.test(l));
-    const hasFb = lines.some((l) => /\tfastboot$/.test(l));
-    const isDavinci = lines.some((l) => l === "davinci") || hasFb;
-    if ((hasAdb || hasFb) && isDavinci) {
-      flags.adb = true; save(); applyGates();
-      setConn(true, hasFb && !hasAdb ? "телефон: fastboot" : "телефон: подключён");
-      logLine("OK: телефон виден. Дальше открой вкладку «Архив и бэкапы».", "ln-ok");
-      markDone(1);
-      return true;
+    busy = true;
+    try {
+      logLine("$ adb devices; fastboot devices; adb shell getprop ro.product.device", "ln-cmd");
+      const out = await cap("adb devices; fastboot devices; adb shell getprop ro.product.device 2>/dev/null; adb shell getprop ro.boot.slot_suffix 2>/dev/null");
+      logOut(out);
+      const lines = out.split("\n").map((l) => l.trim()).filter(Boolean);
+      const hasAdb = lines.some((l) => /\t(device|recovery)$/.test(l));
+      const hasFb = lines.some((l) => /\tfastboot$/.test(l));
+      const unauth = lines.some((l) => /\tunauthorized$/.test(l));
+      const isDavinci = lines.some((l) => l === "davinci") || hasFb;
+      if ((hasAdb || hasFb) && isDavinci) {
+        flags.adb = true; save(); applyGates();
+        setConn(true, hasFb && !hasAdb ? "телефон: fastboot" : "телефон: подключён");
+        logLine("OK: телефон виден. Дальше открой вкладку «Архив и бэкапы».", "ln-ok");
+        markDone(1);
+        return true;
+      }
+      if (unauth) {
+        setConn(false, "телефон: не разрешена отладка");
+        logLine("Телефон виден, но отладка по USB не разрешена (unauthorized). Разреши её на экране телефона — в OrangeFox при подключении обычно нужно подтвердить ключ RSA. Затем нажми «Проверить телефон» ещё раз.", "ln-err");
+        openLogOnError();
+        return false;
+      }
+      setConn(false, "телефон: не виден");
+      logLine("Телефон не найден как davinci. В Android включи отладку по USB и разреши её на экране телефона, или оставь телефон в OrangeFox/fastboot. Затем нажми «Проверить телефон» ещё раз.", "ln-err");
+      openLogOnError();
+      return false;
+    } finally {
+      busy = false;
     }
-    setConn(false, "телефон: не виден");
-    logLine("Телефон не найден как davinci. В Android включи отладку по USB и разреши её на экране телефона, или оставь телефон в OrangeFox/fastboot. Затем нажми «Проверить телефон» ещё раз.", "ln-err");
-    openLogOnError();
-    return false;
   }
   $("#btnAdbCheck").addEventListener("click", checkAdb);
 
   async function ensureRecovery() {
     if (DEMO) return true;
-    const out = await cap("adb devices; fastboot devices");
-    if (/\trecovery$/.test(out)) return true;
-    if (/\tdevice$/.test(out)) {
+    // adb-сервер/daemon могут стартовать с задержкой — несколько попыток вместо
+    // мгновенного вывода «не виден». Регулярки с флагом m обязательны: ответ cap
+    // многострочный и заканчивается служебным маркером бэкенда (__MI9T_EXIT__),
+    // поэтому «конец строки» — не конец всего ответа.
+    let out = "";
+    for (let attempt = 0; attempt < 5; attempt++) {
+      out = await cap("adb devices; fastboot devices");
+      if (/\t(device|recovery|fastboot|unauthorized)$/m.test(out)) break;
+      if (attempt < 4) await sleep(1500);
+    }
+    if (/\trecovery$/m.test(out)) return true;
+    if (/\tunauthorized$/m.test(out)) {
+      logLine("Телефон виден, но отладка по USB не разрешена (unauthorized). Разреши её на экране телефона (в OrangeFox — подтверди ключ RSA), затем повтори действие.", "ln-err");
+      openLogOnError();
+      return false;
+    }
+    if (/\tdevice$/m.test(out)) {
       return await runShell("adb reboot recovery; " + waitRecoveryShell(), "перезагрузка телефона в recovery", "pkgcheck");
     }
-    if (/\tfastboot$/.test(out)) {
+    if (/\tfastboot$/m.test(out)) {
       const ok = await runShell("fastboot reboot recovery; sleep 3; adb devices", "выход из fastboot в recovery", "pkgcheck");
       if (!ok) logLine("Не смог сам войти в recovery из fastboot. Зажми Vol+ + Power до OrangeFox и нажми проверку ещё раз.", "ln-err");
       return ok;
     }
-    logLine("Телефон не виден по adb/fastboot. Подключи USB, в OrangeFox разреши отладку, если просит, и проверь телефон ещё раз.", "ln-err");
+    logLine("Телефон не виден по adb/fastboot. Подключи USB, в OrangeFox разреши отладку, если просит, подожди пару секунд после подключения — и повтори действие.", "ln-err");
     openLogOnError();
     return false;
   }
