@@ -28,20 +28,21 @@ iOS каждый раз грузится в RAM с ноутбука и сама 
 ## Уровень 1.5. Телефон грузит только iOS (откат persistent-режима)
 
 Если включал постоянную загрузку без ПК (`scripts/persistent.sh`, раздел в
-[BUILD-27.md](BUILD-27.md)), раздел `boot` активного слота содержит не Android,
+[BUILD-27.md](BUILD-27.md)), раздел `boot` содержит не Android,
 а UEFI-образ iOS — телефон при каждом включении уходит в iOS, и обычной
-перезагрузкой в Android не попасть. Откат — вернуть стоковый `boot` из бэкапа:
+перезагрузкой в Android не попасть. Откат — вернуть стоковый `boot` из бэкапа.
+На davinci A/B нет: `boot`, `system` и `recovery` — по одному разделу,
+суффиксов `_a`/`_b` и переменной `current-slot` не существует.
 
 1. Телефон выключен → **Vol Down + Power** → fastboot. Он живёт в `abl`, который
    persistent не трогает, поэтому fastboot доступен всегда, даже если образ iOS
    нерабочий.
-2. ПК по USB, смотри активный слот и прошей свой бэкап из
+2. ПК по USB, прошей свой бэкап из
    `work/persistent/backup-*/` (точная команда пишется в `ROLLBACK.txt` рядом
    с `uefi-boot.img`):
 
    ```sh
-   fastboot getvar current-slot
-   fastboot flash boot /path/to/backup/boot.img   # на A/B вместо boot — boot_<активный слот>
+   fastboot flash boot /path/to/backup/boot.img
    fastboot reboot
    ```
 
