@@ -41,7 +41,7 @@ iOS каждый раз грузится в RAM с ноутбука и сама 
 
    ```sh
    fastboot getvar current-slot
-   fastboot flash boot_<slot> /path/to/backup/boot_<slot>.img
+   fastboot flash boot /path/to/backup/boot.img   # на A/B вместо boot — boot_<активный слот>
    fastboot reboot
    ```
 
@@ -50,7 +50,7 @@ iOS каждый раз грузится в RAM с ноутбука и сама 
 
 Если бэкап boot специально не делался (`--skip-backup`): стоковый `boot.img`
 твоей версии можно взять из официальной fastboot-прошивки davinci (версия не
-ниже текущей) и прошить только `boot_<slot>` этой командой — или сразу
+ниже текущей) и прошить только раздел `boot` этой командой — или сразу
 Уровень 3 (`flash_all`). `vbmeta` для этого не требуется.
 
 ## Уровень 2. Убрать iOS полностью и вернуть место Android
