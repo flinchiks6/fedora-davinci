@@ -165,7 +165,7 @@ if [ -z "$KERNEL_BIN" ]; then
 		"$KERNEL_DIR/build/mach.development.bcm2837" || true)
 	if [ -z "$KERNEL_BIN" ]; then
 		KERNEL_BIN=$(find "$WORK/xnu-12377-hakios" "$KERNEL_DIR" -type f \
-			-name 'mach.development.bcm2837' -not -path '*/.git/*' 2>/dev/null | head -n 1)
+			-name 'mach.development.bcm2837' -not -path '*/.git/*' 2>/dev/null | head -n 1 || true)
 	fi
 fi
 need_file "${KERNEL_BIN:-$WORK/.../mach.development.bcm2837}" "ядро: собери ./scripts/install.sh или положи готовое из prebuilt"
@@ -229,14 +229,22 @@ else
 	else
 		command -v adb >/dev/null || die "нет adb — поставь platform-tools (install.sh шаг зависимостей их ставит)"
 		adb get-state >/dev/null 2>&1 || die "телефон не виден по adb. Подключи, включи отладку по USB, разреши этому компьютеру (и root для su)."
-		adb shell 'su -c id' 2>/dev/null | grep -q 'uid=0' ||
-			die "нужен root (su): бэкап boot читается только root'ом. Поставь Magisk или сними -- запусти с --skip-backup --yes на свой страх."
+		# Root двумя путями: в recovery (OrangeFox) adb-shell уже root и su нет;
+		# в Android нужен su (Magisk). В обоих случаях дальше работаем одинаково.
+		SU_CMD=()
+		if adb shell id 2>/dev/null | grep -q 'uid=0'; then
+			echo "adb уже root (recovery) — su не нужен"
+		elif adb shell 'su -c id' 2>/dev/null | grep -q 'uid=0'; then
+			SU_CMD=(su -c)
+		else
+			die "нужен root: бэкап boot читается только root'ом. В Android — Magisk/su; в OrangeFox adb уже root, просто запусти скрипт оттуда. Либо --skip-backup --yes на свой страх."
+		fi
 		mkdir -p "$BACKUP_DIR"
 		for s in a b; do
 			for p in "/dev/block/bootdevice/by-name/boot_$s" "/dev/block/by-name/boot_$s"; do
-				if adb shell "su -c 'test -e $p'" >/dev/null 2>&1; then
+				if adb shell "${SU_CMD[@]}" "test -e $p" >/dev/null 2>&1; then
 					echo "снимаю boot_$s: $p"
-					adb exec-out su -c "cat $p" > "$BACKUP_DIR/boot_$s.img"
+					adb exec-out "${SU_CMD[@]}" "cat $p" > "$BACKUP_DIR/boot_$s.img"
 					break
 				fi
 			done
