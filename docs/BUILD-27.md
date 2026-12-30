@@ -401,17 +401,29 @@ scripts/davinci.sh run       # телефон в Android или fastboot, под
 > `abl`/`xbl`/`vbmeta` скрипт не трогает; если телефон не дойдёт дальше abl —
 > откатывайся бэкапом, fastboot для этого всегда доступен.
 >
-> **Известная проблема (найдена 2026-12-30):** на davinci one-shot образ пока
-> не доходит до рабочего стола — экран замирает на логе loader, дальше цикл
-> перезагрузок. Изоляция через bench показала рядом: вообще без ramdisk'ов ядро паникует
-> `Failed to mount root device` (@IOKitBSDInit.cpp:956), а с одним
-> payload-root26 монтирует его, но падает `exec of /sbin/launchd failed,
-> errno 2` — тот самый симптом «нет резидентного образа» из bench. С одним
-> резидентным flashboot (без payload-ramdisk'а) ядро стартует без паники.
-> То есть настоящий корень md0 — flashboot-образ, но подан именно
-> резидентно; payload-ramdisk (root26) его не заменяет. Пока это не
-> поддержано в payload upstream, persistent остаётся экспериментом с
-> обязательным тест-boot'ом; рабочий способ — обычный запуск с ПК.
+> **Известная проблема и её патч (найдены 2026-12-30):** ядру нужны ОБА образа
+> одновременно (bench-матрица на davinci): корень md0 — flashboot, второй диск
+> md1 (`/hakios`, payload-root26) — для рабочего стола. По одному: без образов —
+> паника `Failed to mount root device`; один payload-root26 — монтируется, но
+> `exec of /sbin/launchd failed, errno 2`; один resident-flashboot — ядро без
+> паники, но без root26 нет GUI (экран остаётся логом loader). В стоковом payload
+> можно положить только один ramdisk, resident-образ подать нечем. Патч
+> [`patches/hakios-loader-resident-payload.patch`](../patches/hakios-loader-resident-payload.patch)
+> это чинит (новый entry `resident`: образ кладётся по resident-адресу, как при
+> bench-стейдже). Применить в дереве ядра и пересобрать ТОЛЬКО loader:
+>
+> ```sh
+> cd work/hakios-xnu-kernel-davinci
+> git apply ../../patches/hakios-loader-resident-payload.patch
+> ./arch/arm64/boot/build.sh
+> cd ../..
+> ./scripts/persistent.sh --resident=work/ios27/flashboot.apfs
+> ```
+> (ramdisk тогда автоматически root26; без патча в loader entry `resident`
+> игнорируется, и тест-boot честно не пройдёт — прошивки не будет). В upstream
+> issues отключены — патч лежит здесь; отправить его PR'ом можно вручную
+> (форк в браузере + ветка с этим диффом, база `davinci`). До применения патча
+> persistent остаётся экспериментом; рабочий способ — обычный запуск с ПК.
 
 Дополнительно: `--boot-args="gpu=1 metal=1 ..."` (по умолчанию рекомендованный
 запуск), `--run-secs=N` (таймер сессии; 0 — без таймера), `--ramdisk=FILE`.

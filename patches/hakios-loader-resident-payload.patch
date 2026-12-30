@@ -1,0 +1,57 @@
+diff --git a/arch/arm64/boot/src/payload.c b/arch/arm64/boot/src/payload.c
+index 924670a..e28fc76 100644
+--- a/arch/arm64/boot/src/payload.c
++++ b/arch/arm64/boot/src/payload.c
+@@ -11,6 +11,8 @@ struct payload_info {
+ 	uint64_t checkpoint;
+ 	uint64_t forced_base;
+ 	uint64_t resident_rd;           /* size of a root image the host put at the resident address */
++	const uint8_t *resident_img;    /* a root image in the payload itself, for the resident address (one-shot boot) */
++	uint32_t resident_img_size;
+ 	const uint8_t *identity;        /* which iPhone Darwin is told it runs on (identity_given.c), when the payload says */
+ 	uint32_t identity_size;
+ 	int usb_mode;
+@@ -216,6 +218,9 @@ parse_payload(struct payload_info *pi, int verbose)
+ 			pi->forced_base = parse_number(text, 16); /* testing aid; must be free RAM */
+ 		} else if (str_eq(name, "rdres")) {
+ 			pi->resident_rd = parse_number(text, 16); /* e.g. loaded there by QEMU; see RESIDENT_RD_OFFSET */
++		} else if (str_eq(name, "resident")) {
++			pi->resident_img = p + sizeof(*e);          /* the root image itself, for the resident address */
++			pi->resident_img_size = e->size;
+ 		} else if (str_eq(name, "checkpoint")) {
+ 			pi->checkpoint = parse_number(text, 10);  /* where the kernel should stop and come back */
+ 		} else if (str_eq(name, "identity")) {
+diff --git a/arch/arm64/boot/src/run.c b/arch/arm64/boot/src/run.c
+index c72b53c..0375369 100644
+--- a/arch/arm64/boot/src/run.c
++++ b/arch/arm64/boot/src/run.c
+@@ -156,6 +156,18 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
+ 		}
+ 		resident_rd_size = pi.resident_rd;
+ 	}
++	if (pi.resident_img != NULL && pi.resident_img_size != 0 && resident_rd_size == 0) {
++		/* The root image came with the payload: a boot image started by the phone's own
++		 * bootloader has no host to stage one (bench ramdisk). It takes the resident
++		 * address exactly as a staged one would, so the kernel sees the same pair of
++		 * disks (md0 = this image, md1 = the payload ramdisk) as in a bench run. */
++		if (pi.resident_img_size > win_size || RESIDENT_RD_OFFSET + pi.resident_img_size > win_size) {
++			print("the payload's resident image (%x bytes) is past the RAM given to the kernel (%x bytes): not started\n",
++			    pi.resident_img_size, win_size);
++			return 0;
++		}
++		resident_rd_size = pi.resident_img_size;
++	}
+ 	if (resident_rd_size != 0) {
+ 		uint64_t res_pa = phys_base + RESIDENT_RD_OFFSET;
+ 		uint64_t res_size = (resident_rd_size + PAGE_SIZE_MAX - 1) & ~(PAGE_SIZE_MAX - 1);
+@@ -164,6 +176,10 @@ run_kernel(int have_checkpoint, uint64_t checkpoint)
+ 			print("kernel and ramdisk overlap the resident image\n");
+ 			return 0;
+ 		}
++		if (pi.resident_img != NULL && pi.resident_rd == 0) {
++			memcpy((void *)res_pa, pi.resident_img, pi.resident_img_size);
++			print("resident image from the payload at pa %x size %x\n", res_pa, pi.resident_img_size);
++		}
+ 		if (rd_size == 0) {
+ 			rd_pa = res_pa;
+ 			rd_size = res_size;
