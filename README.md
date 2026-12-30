@@ -90,7 +90,7 @@ cd mi9t-hackios
 | Настоящий домашний экран iOS 27      | Разговорный динамик, джек 3.5 мм        |
 | Android остаётся на месте            | Приложения из App Store*                |
 
-\* Приложения из App Store не откроются — они подписаны под железо Apple.
+\* Приложения из App Store не откроются — они подписаны под железо Apple. Опциональная сборка с `--jb` добавляет Sileo, ElleKit и TrollStore для IPA напрямую.
 
 Полный статус upstream-порта — в [hakios-davinci](https://github.com/Pistachio-Project/hakios-davinci). А [iOS 18](docs/VERSIONS.md) для `davinci` не существует: версия iOS жёстко связана с версией ядра Darwin, и iOS 27 — единственный далеко зашедший путь.
 
