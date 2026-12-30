@@ -553,6 +553,35 @@ persistent-образ, отдельный экран меню не нужен (�
   Restore-zip'ом просто остаётся на диске; убрать его и вернуть место —
   [RESTORE.md](RESTORE.md), уровень 2.
 
+### Разметка GPT без ПК: Partition.zip и RestoreGPT.zip
+
+С флагом `--with-gpt` `make-flashable.sh` собирает ещё два zip'а (нужны дампы
+стоковой GPT из шага 6.1–6.2: `~/gpt-head.bin` в 6 блоков и `~/gpt-tail.bin`
+в 5 блоков; другие пути — `--gpt-head=FILE --gpt-tail=FILE`):
+
+- `HackiOS-davinci-Partition.zip` — ставит новую GPT: 33 записи, раздел `darwin`
+  (9013248–15304698), конец `userdata` ужаты до 9013247 (генератор — тот же код
+  с проверками, что в шаге 6.3);
+- `HackiOS-davinci-RestoreGPT.zip` — возвращает стоковую GPT (32 записи, без `darwin`).
+
+Оба установщика сначала читают текущую GPT (head + tail с `/dev/block/sda`) и
+сверяют её с эталонной из zip по sha256; если она не та, что ожидается, —
+отказ без единой записи (например, Partition-zip поверх уже размеченного
+телефона просто откажется). sda32 перед записью должен быть отмонтирован —
+установщик сам делает `umount /data` и проверяет.
+
+Порядок для Partition (полностью с телефона, ПК не нужен):
+
+1. TWRP/OrangeFox → **Install** → `HackiOS-davinci-Partition.zip` → свайп.
+2. **Reboot → Recovery** (не System — ядро рекавери должно перечитать таблицу).
+3. Проверка: `cat /sys/block/sda/sda33/size` → `50331608`.
+4. **Wipe → Format Data → `yes`**, затем **Restore → только Data** (если есть бэкап).
+
+Откат RestoreGPT: Install → Reboot → Recovery → **Wipe → Format Data**
+(userdata снова во весь диск; данные — Restore из бэкапа). Сама запись `darwin`
+при откате просто уходит из таблицы, её содержимое не затирается; полный
+откат с зачисткой — [RESTORE.md](RESTORE.md), уровень 2.
+
 ## Что должно получиться
 
 По статусу upstream (2026-11-24/25): система грузится с раздела `darwin` до домашнего экрана iOS 27,

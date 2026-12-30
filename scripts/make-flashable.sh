@@ -12,6 +12,11 @@
 #   ./scripts/make-flashable.sh --no-restore       без Restore-zip
 #   ./scripts/make-flashable.sh --compress         сжимать payload'ы DEFLATED: zip намного
 #                                                  меньше (для раздачи файлом), TWRP читает потоком
+#   ./scripts/make-flashable.sh --with-gpt         + zip'ы разметки GPT из рекавери (без ПК):
+#                                                  HackiOS-davinci-Partition.zip (33 записи, раздел
+#                                                  darwin) и HackiOS-davinci-RestoreGPT.zip (сток 32).
+#                                                  Нужны дампы стоковой GPT: --gpt-head=~/gpt-head.bin
+#                                                  --gpt-tail=~/gpt-tail.bin (шаг 6.1-6.2 гайда)
 #   ./scripts/make-flashable.sh --out=DIR          куда класть zip'ы (по умолчанию work/flashable)
 #   ./scripts/make-flashable.sh --dry-run          только план
 #
@@ -38,11 +43,17 @@ STOCK_BOOT=""
 OUT_DIR="$WORK/flashable"
 NO_RESTORE=0
 COMPRESS=0
+WITH_GPT=0
+GPT_HEAD=""
+GPT_TAIL=""
 for a in "$@"; do
 	case "$a" in
 	--dry-run) DRY_RUN=1 ;;
 	--no-restore) NO_RESTORE=1 ;;
 	--compress) COMPRESS=1 ;;
+	--with-gpt) WITH_GPT=1 ;;
+	--gpt-head=*) GPT_HEAD="${a#--gpt-head=}" ;;
+	--gpt-tail=*) GPT_TAIL="${a#--gpt-tail=}" ;;
 	--boot-img=*) BOOT_IMG="${a#--boot-img=}" ;;
 	--system=*) SYSTEM_IMG="${a#--system=}" ;;
 	--stock-boot=*) STOCK_BOOT="${a#--stock-boot=}" ;;
@@ -59,6 +70,8 @@ abspath() { case "$1" in /*) echo "$1" ;; *) echo "$PWD/$1" ;; esac; }
 [ -n "$BOOT_IMG" ] && BOOT_IMG=$(abspath "$BOOT_IMG") || BOOT_IMG="$WORK/persistent/uefi-boot.img"
 [ -n "$SYSTEM_IMG" ] && SYSTEM_IMG=$(abspath "$SYSTEM_IMG") || SYSTEM_IMG="$IOS_DIR/system27-full.apfs"
 [ -n "$STOCK_BOOT" ] && STOCK_BOOT=$(abspath "$STOCK_BOOT")
+[ -n "$GPT_HEAD" ] && GPT_HEAD=$(abspath "$GPT_HEAD") || GPT_HEAD="$HOME/gpt-head.bin"
+[ -n "$GPT_TAIL" ] && GPT_TAIL=$(abspath "$GPT_TAIL") || GPT_TAIL="$HOME/gpt-tail.bin"
 OUT_DIR=$(abspath "$OUT_DIR")
 
 say()  { printf '\n==> %s\n' "$*"; }
@@ -104,8 +117,16 @@ fi
 
 INSTALL_ZIP="$OUT_DIR/HackiOS-davinci-install.zip"
 RESTORE_ZIP="$OUT_DIR/HackiOS-davinci-Restore-Android.zip"
+PARTITION_ZIP="$OUT_DIR/HackiOS-davinci-Partition.zip"
+RESTOREGPT_ZIP="$OUT_DIR/HackiOS-davinci-RestoreGPT.zip"
 echo "выход:  $INSTALL_ZIP"
 [ "$NO_RESTORE" = "1" ] || echo "        $RESTORE_ZIP"
+[ "$WITH_GPT" = "1" ] && echo "        $PARTITION_ZIP"
+[ "$WITH_GPT" = "1" ] && echo "        $RESTOREGPT_ZIP"
+if [ "$WITH_GPT" = "1" ]; then
+	need_file "$GPT_HEAD" "дамп начала стоковой GPT (шаг 6.1 гайда): --gpt-head=FILE"
+	need_file "$GPT_TAIL" "дамп хвоста стоковой GPT (шаг 6.2 гайда): --gpt-tail=FILE"
+fi
 
 if [ "$DRY_RUN" = "1" ]; then
 	echo "[dry-run] написать update-binary/updater-script/README/sha256sums и упаковать zip'ы (payload хранится без сжатия)"
@@ -232,6 +253,150 @@ ui_print "Раздел darwin и разметка GPT этим zip не трог
 EOS2
 }
 
+# ---------------------------------------------------------------- update-binary: разметка GPT
+write_partition_binary() {
+	cat > "$1" <<'EOS3'
+#!/sbin/sh
+# HackiOS davinci — разметка GPT из TWRP: 33 записи, раздел darwin, ужатый userdata.
+# Генерируется scripts/make-flashable.sh. Текущая GPT сверяется с эталонной по хешам:
+# если она не стоковая — отказ без записей.
+OUTFD=${2:-1}
+ui_print() { echo "ui_print $1" >&$OUTFD; echo "$1"; }
+abort() { ui_print "ОШИБКА: $1"; exit 1; }
+ZIPFILE=$3
+[ -n "$ZIPFILE" ] && [ -f "$ZIPFILE" ] || abort "не нашёл zip ($ZIPFILE) — ставь через Install в TWRP"
+command -v unzip >/dev/null 2>&1 || abort "в рекавери нет unzip"
+DEV=$(getprop ro.product.device); [ -n "$DEV" ] || DEV=$(getprop ro.build.product)
+if [ "$DEV" != "davinci" ]; then
+	for mp in /proc/device-tree/model /sys/firmware/devicetree/base/model; do
+		grep -qi "davinci" "$mp" 2>/dev/null && DEV=davinci
+	done
+fi
+[ "$DEV" = "davinci" ] || abort "zip для Xiaomi Mi 9T (davinci), а устройство: ${DEV:-неизвестно}"
+WORKDIR=/tmp/hackios-gpt
+rm -rf "$WORKDIR"; mkdir -p "$WORKDIR" || abort "не создать $WORKDIR"
+cd "$WORKDIR" || abort "cd $WORKDIR"
+unzip -o "$ZIPFILE" sha256sums.txt expect-stock-head.bin expect-stock-tail.bin gpt-head-new.bin gpt-tail-new.bin >/dev/null 2>&1 || abort "в zip нет нужных файлов GPT"
+sha256sum -c sha256sums.txt >/dev/null 2>&1 || abort "файлы GPT в zip битые (хеш не сошёлся)"
+dd if=/dev/block/sda of=cur-head.bin bs=4096 count=6 2>/dev/null || abort "не читается /dev/block/sda"
+dd if=/dev/block/sda of=cur-tail.bin bs=4096 skip=15304699 count=5 2>/dev/null || abort "не читается хвост GPT"
+CUR_H=$(sha256sum cur-head.bin | cut -d' ' -f1); EXP_H=$(sha256sum expect-stock-head.bin | cut -d' ' -f1)
+CUR_T=$(sha256sum cur-tail.bin | cut -d' ' -f1); EXP_T=$(sha256sum expect-stock-tail.bin | cut -d' ' -f1)
+[ "$CUR_H" = "$EXP_H" ] && [ "$CUR_T" = "$EXP_T" ] || abort "текущая GPT не стоковая — разметка уже применена или таблица изменена вручную; ничего не записано"
+umount /data 2>/dev/null; umount /sdcard 2>/dev/null
+if mount 2>/dev/null | grep -q sda32; then
+	abort "раздел sda32 (userdata) смонтирован — закрой доступ к данным в рекавери и повтори"
+fi
+ui_print "записываю GPT: 33 записи, darwin добавлен, userdata ужат до LBA 9013247..."
+dd if=gpt-head-new.bin of=/dev/block/sda bs=4096 count=6 2>/dev/null || abort "запись начала GPT не удалась"
+dd if=gpt-tail-new.bin of=/dev/block/sda bs=4096 seek=15304699 count=5 2>/dev/null || abort "запись хвоста GPT не удалась"
+sync
+ui_print "Готово. ВАЖНО: Reboot -> Recovery (не System!), проверить sda33, затем Wipe -> Format Data и Restore только Data."
+EOS3
+}
+
+write_restoregpt_binary() {
+	cat > "$1" <<'EOS4'
+#!/sbin/sh
+# HackiOS davinci — откат GPT к стоковой (32 записи, без darwin) из TWRP.
+# Генерируется scripts/make-flashable.sh. Текущая GPT сверяется с эталонной по хешам:
+# если она не та, что ставит Partition-zip, — отказ без записей.
+OUTFD=${2:-1}
+ui_print() { echo "ui_print $1" >&$OUTFD; echo "$1"; }
+abort() { ui_print "ОШИБКА: $1"; exit 1; }
+ZIPFILE=$3
+[ -n "$ZIPFILE" ] && [ -f "$ZIPFILE" ] || abort "не нашёл zip ($ZIPFILE) — ставь через Install в TWRP"
+command -v unzip >/dev/null 2>&1 || abort "в рекавери нет unzip"
+DEV=$(getprop ro.product.device); [ -n "$DEV" ] || DEV=$(getprop ro.build.product)
+if [ "$DEV" != "davinci" ]; then
+	for mp in /proc/device-tree/model /sys/firmware/devicetree/base/model; do
+		grep -qi "davinci" "$mp" 2>/dev/null && DEV=davinci
+	done
+fi
+[ "$DEV" = "davinci" ] || abort "zip для Xiaomi Mi 9T (davinci), а устройство: ${DEV:-неизвестно}"
+WORKDIR=/tmp/hackios-gpt-restore
+rm -rf "$WORKDIR"; mkdir -p "$WORKDIR" || abort "не создать $WORKDIR"
+cd "$WORKDIR" || abort "cd $WORKDIR"
+unzip -o "$ZIPFILE" sha256sums.txt expect-new-head.bin expect-new-tail.bin gpt-head.bin gpt-tail.bin >/dev/null 2>&1 || abort "в zip нет нужных файлов GPT"
+sha256sum -c sha256sums.txt >/dev/null 2>&1 || abort "файлы GPT в zip битые (хеш не сошёлся)"
+dd if=/dev/block/sda of=cur-head.bin bs=4096 count=6 2>/dev/null || abort "не читается /dev/block/sda"
+dd if=/dev/block/sda of=cur-tail.bin bs=4096 skip=15304699 count=5 2>/dev/null || abort "не читается хвост GPT"
+CUR_H=$(sha256sum cur-head.bin | cut -d' ' -f1); EXP_H=$(sha256sum expect-new-head.bin | cut -d' ' -f1)
+CUR_T=$(sha256sum cur-tail.bin | cut -d' ' -f1); EXP_T=$(sha256sum expect-new-tail.bin | cut -d' ' -f1)
+[ "$CUR_H" = "$EXP_H" ] && [ "$CUR_T" = "$EXP_T" ] || abort "текущая GPT не та, что ставит Partition-zip, — уже стоковая или изменена вручную; ничего не записано"
+umount /data 2>/dev/null; umount /sdcard 2>/dev/null
+if mount 2>/dev/null | grep -q sda32; then
+	abort "раздел sda32 (userdata) смонтирован — закрой доступ к данным в рекавери и повтори"
+fi
+umount /dev/block/sda33 2>/dev/null
+ui_print "возвращаю стоковую GPT: 32 записи, без darwin, userdata во весь диск..."
+dd if=gpt-head.bin of=/dev/block/sda bs=4096 count=6 2>/dev/null || abort "запись начала GPT не удалась"
+dd if=gpt-tail.bin of=/dev/block/sda bs=4096 seek=15304699 count=5 2>/dev/null || abort "запись хвоста GPT не удалась"
+sync
+ui_print "Готово. Reboot -> Recovery, затем Wipe -> Format Data (userdata снова во весь размер; данные — из бэкапа Restore)."
+EOS4
+}
+
+# Генератор новой GPT из стоковых дампов (та же логика, что шаг 6.3 в docs/BUILD-27.md):
+# проверяет стоковость, ужимает userdata до 9013247, добавляет запись 33 darwin, CRC.
+gen_gpt_new() {
+	python3 - "$1" "$2" "$3" "$4" <<'PYEOF'
+import struct, uuid, binascii, sys
+BS=4096; LAST=15304703; NENT=33
+h=open(sys.argv[1],'rb').read(); t=open(sys.argv[2],'rb').read()
+assert len(h)==6*BS and len(t)==5*BS, 'дампы GPT не того размера (head 6 блоков, tail 5)'
+hdr=bytearray(h[BS:2*BS]); assert hdr[:8]==b'EFI PART', 'нет EFI PART в head'
+hs=struct.unpack_from('<I',hdr,12)[0]
+my,alt=struct.unpack_from('<QQ',hdr,24)
+fu,lu=struct.unpack_from('<QQ',hdr,40)
+elba,nent,esz=struct.unpack_from('<QII',hdr,72)
+print('primary: MyLBA',my,'Alt',alt,'FirstUsable',fu,'LastUsable',lu,'entriesLBA',elba,'num',nent,'size',esz)
+assert (my,alt,elba,nent,esz,fu)==(1,LAST,2,32,128,6), 'head не стоковая GPT davinci на 32 записи'
+assert h[3*BS:6*BS]==bytes(3*BS), 'LBA3-5 NOT EMPTY - abort'
+bh_off=None
+for i in range(5):
+    if t[i*BS:i*BS+8]==b'EFI PART': bh_off=i*BS
+assert bh_off is not None, 'нет backup header в tail'
+bh=bytearray(t[bh_off:bh_off+BS])
+b_my,b_alt=struct.unpack_from('<QQ',bh,24)
+b_ents=struct.unpack_from('<Q',bh,72)[0]
+print('backup: MyLBA',b_my,'Alt',b_alt,'entriesLBA',b_ents,'num/size',struct.unpack_from('<II',bh,80))
+assert (b_my,b_alt)==(LAST,1), 'backup header не на месте'
+old_ent_blk=b_ents-15304699
+assert t[old_ent_blk*BS:(old_ent_blk+1)*BS]==h[2*BS:3*BS], 'backup!=primary entries'
+for i in range(5):
+    if i not in (old_ent_blk, bh_off//BS):
+        assert t[i*BS:(i+1)*BS]==bytes(BS), f'tail block {i} not empty'
+def name(e): return e[56:128].decode('utf-16-le','ignore').rstrip('\0')
+ents=[bytearray(h[2*BS+i*128:2*BS+(i+1)*128]) for i in range(nent)]
+assert name(ents[30])=='cust' and name(ents[31])=='userdata', 'записи 31/32 не cust/userdata'
+assert struct.unpack_from('<QQ',ents[30],32)==(1524224,1786367), 'cust не на своём месте'
+assert struct.unpack_from('<Q',ents[31],32)[0]==1786368, 'userdata не на своём месте'
+struct.pack_into('<Q',ents[31],40,9013247)   # shrink userdata end
+e=bytearray(128)
+e[0:16]=uuid.UUID('7c3457ef-0000-11aa-aa11-00306543ecac').bytes_le
+e[16:32]=uuid.UUID('4a311851-f8e0-4e0d-8875-8c9e3b88ad68').bytes_le
+struct.pack_into('<QQ',e,32,9013248,15304698)
+e[56:68]='darwin'.encode('utf-16-le')
+ents.append(e); assert len(ents)==33
+arr=b''.join(bytes(x) for x in ents).ljust(128*128,b'\0')
+ecrc=binascii.crc32(arr[:33*128])&0xffffffff
+nh=bytearray(hdr)
+struct.pack_into('<Q',nh,48,15304698); struct.pack_into('<I',nh,80,NENT); struct.pack_into('<I',nh,88,ecrc)
+struct.pack_into('<I',nh,16,0); struct.pack_into('<I',nh,16,binascii.crc32(bytes(nh[:hs]))&0xffffffff)
+nbh=bytearray(bh)
+struct.pack_into('<QQ',nbh,40,6,15304698); struct.pack_into('<Q',nbh,72,15304699)
+struct.pack_into('<II',nbh,80,NENT,128); struct.pack_into('<I',nbh,88,ecrc)
+struct.pack_into('<I',nbh,16,0); struct.pack_into('<I',nbh,16,binascii.crc32(bytes(nbh[:hs]))&0xffffffff)
+open(sys.argv[3],'wb').write(h[0:BS]+bytes(nh)+arr)
+open(sys.argv[4],'wb').write(arr+bytes(nbh))
+for i in (30,31,32):
+    f,l=struct.unpack_from('<QQ',ents[i],32)
+    print(i+1, name(ents[i]), f, l, f'{((l-f+1)*4096)/1073741824:.2f} GiB')
+print('GPT-NEW-OK')
+PYEOF
+}
+
 # ---------------------------------------------------------------- сборка zip'ов
 pack_zip() {
 	# $1 staging-каталог с META-INF (и README), $2 выходной zip, $3... пары "исходник:имяВzip"
@@ -295,6 +460,64 @@ EOF
 	echo "restore-zip: $RESTORE_ZIP ($(fsize "$RESTORE_ZIP") байт, sha256 $(fhash "$RESTORE_ZIP"))"
 fi
 
+if [ "$WITH_GPT" = "1" ]; then
+	say "собираю zip'ы разметки GPT (стоковый head: $GPT_HEAD)"
+	GPTGEN="$STAGE/gptgen"; mkdir -p "$GPTGEN"
+	gen_gpt_new "$GPT_HEAD" "$GPT_TAIL" "$GPTGEN/gpt-head-new.bin" "$GPTGEN/gpt-tail-new.bin"
+
+	say "упаковываю partition-zip (33 записи, раздел darwin)"
+	ST=$(make_stage partition)
+	write_partition_binary "$ST/META-INF/com/google/android/update-binary"
+	chmod +x "$ST/META-INF/com/google/android/update-binary"
+	cp "$GPTGEN/gpt-head-new.bin" "$ST/gpt-head-new.bin"
+	cp "$GPTGEN/gpt-tail-new.bin" "$ST/gpt-tail-new.bin"
+	cp "$GPT_HEAD" "$ST/expect-stock-head.bin"
+	cp "$GPT_TAIL" "$ST/expect-stock-tail.bin"
+	{
+		printf '%s  %s\n' "$(fhash "$ST/gpt-head-new.bin")" "gpt-head-new.bin"
+		printf '%s  %s\n' "$(fhash "$ST/gpt-tail-new.bin")" "gpt-tail-new.bin"
+		printf '%s  %s\n' "$(fhash "$ST/expect-stock-head.bin")" "expect-stock-head.bin"
+		printf '%s  %s\n' "$(fhash "$ST/expect-stock-tail.bin")" "expect-stock-tail.bin"
+	} > "$ST/sha256sums.txt"
+	cat > "$ST/README.txt" <<'EOF2'
+HackiOS davinci — разметка GPT из рекавери (без ПК): 33 записи, раздел darwin
+(9013248-15304698), userdata ужата до LBA 9013247. Установщик сначала сверит
+текущую GPT с эталонной стоковой по хешам и откажется, если она уже изменена.
+Порядок после Install: Reboot -> Recovery (не System!), проверить sda33
+(50331608 секторов), затем Wipe -> Format Data и Restore только Data.
+Подробно: docs/BUILD-27.md, шаг 6.
+EOF2
+	rm -f "$PARTITION_ZIP"
+	pack_zip "$ST" "$PARTITION_ZIP"
+	echo "partition-zip: $PARTITION_ZIP ($(fsize "$PARTITION_ZIP") байт, sha256 $(fhash "$PARTITION_ZIP"))"
+
+	say "упаковываю restore-gpt-zip (стоковая GPT, 32 записи)"
+	ST=$(make_stage restoregpt)
+	write_restoregpt_binary "$ST/META-INF/com/google/android/update-binary"
+	chmod +x "$ST/META-INF/com/google/android/update-binary"
+	cp "$GPT_HEAD" "$ST/gpt-head.bin"
+	cp "$GPT_TAIL" "$ST/gpt-tail.bin"
+	cp "$GPTGEN/gpt-head-new.bin" "$ST/expect-new-head.bin"
+	cp "$GPTGEN/gpt-tail-new.bin" "$ST/expect-new-tail.bin"
+	{
+		printf '%s  %s\n' "$(fhash "$ST/gpt-head.bin")" "gpt-head.bin"
+		printf '%s  %s\n' "$(fhash "$ST/gpt-tail.bin")" "gpt-tail.bin"
+		printf '%s  %s\n' "$(fhash "$ST/expect-new-head.bin")" "expect-new-head.bin"
+		printf '%s  %s\n' "$(fhash "$ST/expect-new-tail.bin")" "expect-new-tail.bin"
+	} > "$ST/sha256sums.txt"
+	cat > "$ST/README.txt" <<'EOF3'
+HackiOS davinci — откат GPT к стоковой (32 записи, без darwin) из рекавери.
+Установщик сверит текущую GPT с эталоном от Partition-zip и откажется, если
+она другая. После Install: Reboot -> Recovery, затем Wipe -> Format Data
+(userdata снова во весь размер; данные — Restore из бэкапа, если нужен).
+Раздел darwin при этом не затирается как данные — просто уходит из таблицы;
+полный откат с удалением GPT-записей и данных: docs/RESTORE.md.
+EOF3
+	rm -f "$RESTOREGPT_ZIP"
+	pack_zip "$ST" "$RESTOREGPT_ZIP"
+	echo "restoregpt-zip: $RESTOREGPT_ZIP ($(fsize "$RESTOREGPT_ZIP") байт, sha256 $(fhash "$RESTOREGPT_ZIP"))"
+fi
+
 cat <<EOF
 
 ========================================================================
@@ -302,6 +525,8 @@ cat <<EOF
  1) Перекинь zip'ы на телефон (internal storage или флешку в TWRP):
       $INSTALL_ZIP
 $( [ "$NO_RESTORE" = "1" ] || [ -z "$STOCK_BOOT" ] || echo "      $RESTORE_ZIP" )
+$( [ "$WITH_GPT" = "1" ] || echo "      $PARTITION_ZIP
+      $RESTOREGPT_ZIP (разметка GPT из TWRP, без ПК)" )
  2) TWRP/OrangeFox -> Install -> HackiOS-davinci-install.zip -> swipe.
  3) Reboot System: телефон сам загрузит iOS (в boot прошит persistent-образ).
  Откат: тот же Install с Restore-zip'ом (стоковый boot), дальше обычный Android.
