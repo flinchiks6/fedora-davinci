@@ -555,6 +555,11 @@ details.adv summary::-webkit-details-marker { display: none; }
     catch (e) { return ""; }
   }
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // Строки cap-вывода без служебного маркера бэкенда (__MI9T_EXIT__=...) —
+  // иначе «последняя строка» у парсеров превращается в этот маркер.
+  function capLines(out) {
+    return String(out).split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("__MI9T_EXIT__"));
+  }
   function logOut(out) {
     String(out || "").split("\n").forEach((l) => { if (l.trim()) logLine(l.trim()); });
   }
@@ -789,7 +794,7 @@ details.adv summary::-webkit-details-marker { display: none; }
   async function pkgHash(name) {
     const script = resolvePkgShell() + " && awk -v n=" + sq(name) + " '$2==n{print $1}' \"$PKG/sha256sums.txt\"";
     const out = await cap(script);
-    const lines = out.split("\n").map((l) => l.trim()).filter(Boolean);
+    const lines = capLines(out);
     return lines.length ? lines[lines.length - 1] : "";
   }
 
@@ -928,7 +933,7 @@ details.adv summary::-webkit-details-marker { display: none; }
   }
   async function flashBootSystem() {
     if (DEMO) return await runShell("true", "запись boot и system", "flash");
-    const slot = (await cap("adb shell getprop ro.boot.slot_suffix")).trim().split("\n").filter(Boolean).pop() || "";
+    const slot = capLines(await cap("adb shell getprop ro.boot.slot_suffix")).pop() || "";
     let bp = "/dev/block/bootdevice/by-name/boot" + slot;
     const testOut = await cap("adb shell \"test -b " + bp + " && echo OK\"");
     if (!/OK/.test(testOut)) bp = "/dev/block/bootdevice/by-name/boot";
@@ -1136,7 +1141,7 @@ details.adv summary::-webkit-details-marker { display: none; }
     if (!await ensureRecovery()) return;
 
     const set = restoreSet();
-    const slot = (await cap("adb shell getprop ro.boot.slot_suffix")).trim().split("\n").filter(Boolean).pop() || "";
+    const slot = capLines(await cap("adb shell getprop ro.boot.slot_suffix")).pop() || "";
     const jobs = []; // {srcExpr, phoneTmp, partName, label}
     if ($("#chkRestoreBoot").checked) {
       const srcKind = await restoreBootSource(set);
