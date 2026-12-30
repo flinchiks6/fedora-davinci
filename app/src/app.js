@@ -1,4 +1,4 @@
-/* mi9t-hackios — GUI-установщик.
+/* mi9t-hackios — мастер для новичков: один шаг — одна задача — одна кнопка.
    Браузер без Tauri: демо-режим (имитация логов). В приложении: команды уходят в Rust run_shell. */
 (function () {
   "use strict";
@@ -10,37 +10,79 @@
 
   const logEl = $("#log");
   const barWrap = $("#progressWrap"), bar = $("#progressBar"), barLabel = $("#progressLabel");
-  let busy = false, currentStep = 1;
+  const STEP_NAMES = ["Подготовка", "Телефон", "Сборка", "Раздел на телефоне", "Запись системы", "Первый запуск"];
+  let busy = false, currentStep = 1, logPulse = 0;
 
+  let doneSet = new Set();
+  let flags = { adb: false, fw: false, recon: false, gptbuild: false, plan: false, su: false };
+  try {
+    doneSet = new Set(JSON.parse(localStorage.getItem("mi9t.done") || "[]"));
+    Object.assign(flags, JSON.parse(localStorage.getItem("mi9t.flags") || "{}"));
+  } catch (e) { /* ignore */ }
+  function save() {
+    try {
+      localStorage.setItem("mi9t.done", JSON.stringify(Array.from(doneSet)));
+      localStorage.setItem("mi9t.flags", JSON.stringify(flags));
+    } catch (e) { /* ignore */ }
+  }
+
+  // ---------- журнал (свёрнут по умолчанию: новичка не пугаем) ----------
+  const logbox = $("#logbox"), logBody = $("#logBody"), logBadge = $("#logBadge");
+  function logOpen() { return logbox.classList.contains("open"); }
+  function setLogOpen(open) {
+    logbox.classList.toggle("open", open);
+    logBody.hidden = !open;
+    $("#btnLogToggle").setAttribute("aria-expanded", String(open));
+    if (open) { logPulse = 0; logBadge.hidden = true; logEl.scrollTop = logEl.scrollHeight; }
+  }
+  $("#btnLogToggle").addEventListener("click", () => setLogOpen(!logOpen()));
+  $("#btnClearLog").addEventListener("click", () => { logEl.innerHTML = ""; });
   function logLine(text, cls) {
     const span = document.createElement("span");
     if (cls) span.className = cls;
     span.textContent = text + "\n";
     logEl.appendChild(span);
-    logEl.scrollTop = logEl.scrollHeight;
+    if (logOpen()) logEl.scrollTop = logEl.scrollHeight;
+    else { logPulse++; logBadge.textContent = logPulse > 99 ? "99+" : String(logPulse); logBadge.hidden = false; }
   }
-  function setBusy(on, label) {
-    busy = on;
-    barWrap.hidden = !on && !bar.classList.contains("done");
-    if (on) { bar.classList.remove("done"); bar.style.width = "35%"; barLabel.textContent = label || "работает…"; }
-    $$(".btn").forEach((b) => { if (b.id !== "btnStop") b.disabled = on; });
-  }
-  function finishBusy(ok) {
-    setBusy(false);
-    if (ok) { bar.classList.add("done"); barWrap.hidden = false; barLabel.textContent = "готово"; }
-  }
-  function markDone(n) {
-    const b = document.querySelector('.step[data-step="' + n + '"] .num');
-    const step = document.querySelector('.step[data-step="' + n + '"]');
-    if (b && step && !step.classList.contains("is-done")) { b.innerHTML = "<span>" + n + "</span>"; step.classList.add("is-done"); }
+  function openLogOnError() { if (!logOpen()) setLogOpen(true); }
+
+  // ---------- мастер: навигация ----------
+  function refreshSegments() {
+    $$("#segments span").forEach((s, i) => {
+      const n = i + 1;
+      s.classList.toggle("on", n === currentStep);
+      s.classList.toggle("done", doneSet.has(n) && n !== currentStep);
+    });
+    $("#wizStepName").textContent = "Шаг " + currentStep + " · " + STEP_NAMES[currentStep - 1];
+    $("#btnBack").disabled = currentStep === 1;
   }
   function gotoStep(n) {
-    currentStep = n;
-    $$(".step").forEach((s) => s.classList.toggle("is-active", +s.dataset.step === n));
-    $$(".step-panel").forEach((p) => { p.hidden = +p.dataset.panel !== n; });
+    currentStep = Math.min(6, Math.max(1, n));
+    $$(".step-panel").forEach((p) => { p.hidden = +p.dataset.panel !== currentStep; });
+    refreshSegments();
+    $(".wizard").scrollTop = 0;
   }
-  $$(".step").forEach((s) => s.addEventListener("click", () => gotoStep(+s.dataset.step)));
-  $("#btnClearLog").addEventListener("click", () => { logEl.innerHTML = ""; });
+  $("#btnBack").addEventListener("click", () => gotoStep(currentStep - 1));
+  [1, 2, 3, 4, 5].forEach((n) => {
+    const b = $("#btnNext" + n);
+    if (b) b.addEventListener("click", () => gotoStep(n + 1));
+  });
+  function markDone(n) {
+    doneSet.add(n); save(); refreshSegments();
+    const nx = $("#btnNext" + n);
+    if (nx) nx.hidden = false;
+  }
+  function applyGates() {
+    $("#btnFw").disabled = !flags.adb;
+    $("#btnGptBuild").disabled = !flags.recon;
+    $("#btnGptWrite").disabled = !flags.gptbuild;
+    $("#btnWrite").disabled = !flags.plan;
+    if (flags.adb) { $("#dotAdb").classList.add("on"); $("#rowAdb").innerHTML = "Телефон: <b>подключён и виден</b>"; }
+    if (flags.fw) { $("#dotFw").classList.add("on"); $("#rowFw").innerHTML = "Файлы железа: <b>стянуты с телефона</b>"; }
+    if (flags.su) { $("#dotSu").classList.add("on"); $("#rowSu").innerHTML = "Подготовка телефона: <b>выполнена</b>"; }
+    [1, 2, 3, 4, 5].forEach((n) => { if (doneSet.has(n)) { const nx = $("#btnNext" + n); if (nx) nx.hidden = false; } });
+  }
 
   // ---------- confirm ----------
   let confirmResolve = null;
@@ -54,53 +96,57 @@
   $("#confirmCancel").addEventListener("click", () => { $("#confirmBackdrop").hidden = true; if (confirmResolve) confirmResolve(false); });
 
   // ---------- runner ----------
-  if (!DEMO) {
-    T.event.listen("log", (e) => logLine(String(e.payload)));
-  }
+  if (!DEMO) T.event.listen("log", (e) => logLine(String(e.payload)));
   const DEMO_LOGS = {
-    env: ["[demo] зависимости: pacman/apt пакеты установлены", "[demo] клонирую ядро и пакет устройства в work/", "[demo] theos + iPhoneOS16.5.sdk готовы", "[demo] качаю IPSW iOS 27.2 с updates.cdn-apple.com (~10 ГБ)…", "[demo] IPSW распакован в work/ios27/", "[demo] окружение готово"],
-    fw: ["[demo] adb: устройство найдено", "[demo] a630_sqe.fw … ok", "[demo] a618_gmu.bin … ok", "[demo] a615_zap.mdt/b00/b01/b02 … ok", "[demo] конфиг тача goodix … ok"],
-    build: ["[demo] ядро Darwin 27: mach.development.bcm2837 собран", "[demo] loader-davinci.efi готов", "[demo] inj26: образы пропатчены", "[demo] Metal (Adreno 618) собран", "[demo] flashboot.apfs собран", "[demo] system27-full.apfs собран (5.6 ГБ)"],
-    recon: ["[demo] GPT: cust #31 1524224..1786367 · userdata #32 1786368..15304698", "[demo] диапазон darwin с cust не пересекается"],
-    gptbuild: ["31 cust 1524224 1786367 1.00 GiB", "32 userdata 1786368 9013247 27.57 GiB", "33 darwin 9013248 15304698 24.00 GiB", "GPT-NEW-OK"],
-    plan: ["darwin-write: plan: system27-full.apfs (1371965 blocks, sha256 …) at darwin blocks 0..1371964; darwin is /dev/block/sda33, entry 33 of logical unit 0, LBA 9013248..15304698", "[demo] plan сошёлся с телефоном полностью"],
-    run: ["[demo] bench: телефон в fastboot, заливаю loader и ядро в RAM…", "[demo] iOS 27 грузится с раздела darwin", "[demo] (в приложении здесь течёт живой лог загрузки; завершение — кнопка «Остановить сессию»)"],
+    env: ["[demo] зависимости установлены", "[demo] скачиваю ядро проекта и описание телефона", "[demo] ставлю theos и SDK Apple", "[demo] качаю прошивку iOS 27.2 с серверов Apple (~10 ГБ)…", "[demo] прошивка распакована", "Готово: компьютер подготовлен."],
+    fw: ["[demo] телефон найден по adb", "[demo] стягиваю файлы графики и тача с телефона…", "[demo] все 6 файлов на месте"],
+    build: ["[demo] скачиваю готовые ядро, загрузчик и графику из релиза", "[demo] собираю образы из твоего IPSW…", "[demo] flashboot.apfs готов", "[demo] system27-full.apfs готов (5.6 ГБ)"],
+    recon: ["[demo] читаю карту разделов телефона (только чтение)", "cust (31): 1524224..1786367 — его не трогаем", "userdata (32): 1786368..15304698 — станет короче", "[demo] место для раздела darwin свободно"],
+    gptbuild: ["32 userdata: новый конец 9013247 (27.6 ГиБ)", "33 darwin: 9013248..15304698 (24 ГиБ)", "GPT-NEW-OK — новая карта готова, в телефон ещё не записана"],
+    plan: ["[demo] проверяю телефон: раздел, адреса, контрольные суммы…", "Всё совпало: можно записывать."],
+    write: ["[demo] записываю систему в раздел телефона (~5 минут)…", "[demo] перечитываю и сверяю контрольную сумму…", "OK: система записана."],
+    run: ["[demo] перевожу телефон в режим загрузки…", "[demo] загружаю систему в память телефона…", "[demo] iOS 27 запущена. В настоящем приложении здесь течёт живой журнал загрузки."],
   };
-  function fakeRun(lines, done) {
-    let i = 0;
-    const tick = () => {
-      if (i < lines.length) { logLine(lines[i], lines[i].startsWith("[demo]") ? "" : "ln-ok"); i++; setTimeout(tick, 420); }
-      else done(true);
-    };
-    tick();
+  function fakeRun(lines) {
+    return new Promise((res) => {
+      let i = 0;
+      const tick = () => {
+        if (i < lines.length) { logLine(lines[i], lines[i].startsWith("[demo]") ? "" : "ln-ok"); i++; setTimeout(tick, 380); }
+        else res(true);
+      };
+      tick();
+    });
   }
-  async function runShell(script, label, demoKey, stepDone) {
-    if (busy && label !== "stop") { logLine("уже выполняется другая операция", "ln-err"); return; }
+  async function runShell(script, label, demoKey) {
+    if (busy) { logLine("подожди: предыдущее действие ещё выполняется", "ln-err"); openLogOnError(); return false; }
     logLine("$ " + script.split("\n")[0].slice(0, 110) + (script.includes("\n") ? " …" : ""), "ln-cmd");
-    const wasBusy = busy;
-    setBusy(true, label);
+    busy = true;
+    barWrap.hidden = false; bar.classList.remove("done"); bar.style.width = "35%";
+    barLabel.textContent = label || "работает…";
+    $$(".btn").forEach((b) => { if (b.id !== "btnStop") b.disabled = true; });
+    let ok = false;
     try {
       if (DEMO) {
-        await new Promise((res) => fakeRun(DEMO_LOGS[demoKey] || ["[demo] выполнено"], res));
+        ok = await fakeRun(DEMO_LOGS[demoKey] || ["[demo] выполнено"]);
       } else {
         const code = await T.core.invoke("run_shell", { script });
-        if (code !== 0) { logLine("завершилось с кодом " + code, "ln-err"); finishBusy(false); return; }
+        ok = code === 0;
+        if (!ok) logLine("завершилось с кодом " + code + " — открой журнал и посмотри последние строки", "ln-err");
       }
-      logLine("OK", "ln-ok");
-      if (stepDone) markDone(stepDone);
-      finishBusy(true);
     } catch (e) {
       logLine("ошибка запуска: " + e, "ln-err");
-      finishBusy(false);
-    } finally {
-      if (!wasBusy) busy = false;
     }
+    busy = false;
+    $$(".btn").forEach((b) => { b.disabled = false; });
+    applyGates();
+    if (ok) { bar.classList.add("done"); barLabel.textContent = "готово"; logLine("OK", "ln-ok"); }
+    else { openLogOnError(); barLabel.textContent = "ошибка — см. журнал"; }
+    return ok;
   }
 
   // ---------- helpers: paths & shell builders ----------
   const repo = () => ($("#repoPath").value.trim() || "~/mi9t-hackios");
   const K = () => repo() + "/work/hakios-xnu-kernel-davinci";
-  const IOSD = () => repo() + "/work/ios27";
 
   const GPT_BUILD_PY = String.raw`
 import struct, uuid, binascii, os
@@ -160,7 +206,7 @@ print('GPT-NEW-OK')
 `.trim();
 
   const GPT_PARSE_PY = String.raw`
-import struct, uuid, os
+import struct, os
 d = open(os.path.expanduser('~/gpt-head.bin'),'rb').read()
 h = 4096
 assert d[h:h+8] == b'EFI PART', 'GPT header not found'
@@ -176,16 +222,13 @@ for i in range(n):
 
   // ---------- platform / connection ----------
   async function initPlatform() {
-    let txt;
-    if (!DEMO) {
-      try { txt = await T.core.invoke("host_info"); } catch (e) { txt = ""; }
-    }
+    let txt = "";
+    if (!DEMO) { try { txt = await T.core.invoke("host_info"); } catch (e) { /* ignore */ } }
     if (!txt) {
       const ua = navigator.userAgent + " " + (navigator.platform || "");
       txt = /Win/i.test(ua) ? "Windows x64 · WSL2" : "Linux x64";
     }
     $("#platformChip").textContent = txt;
-    $("#sideNote").style.display = /Win|WSL/i.test(txt) ? "" : "none";
   }
   function setConn(on, text) {
     $("#connChip").classList.toggle("on", on);
@@ -193,58 +236,76 @@ for i in range(n):
   }
 
   // ---------- wiring ----------
-  $("#btnEnv").addEventListener("click", () =>
-    runShell("cd " + repo() + " && ./scripts/install.sh --skip-build", "окружение", "env", 1));
-
-  $("#btnAdbCheck").addEventListener("click", async () => {
-    if (DEMO) { setConn(true, "adb: устройство (демо)"); logLine("[demo] adb devices: устройство, recovery нет", "ln-ok"); return; }
-    logLine("$ adb devices; adb shell id", "ln-cmd");
-    try {
-      const out = await T.core.invoke("run_shell_capture", { script: "adb devices; adb shell id 2>&1 | head -2" });
-      logLine(String(out));
-      const ok = /device|recovery/.test(String(out)) && /device/.test(String(out).split("\n")[1] || "");
-      setConn(ok, ok ? "adb: подключён" : "adb: не в нужном состоянии");
-    } catch (e) { logLine("ошибка: " + e, "ln-err"); setConn(false, "adb: ошибка"); }
+  $("#btnEnv").addEventListener("click", async () => {
+    if (await runShell("cd " + repo() + " && ./scripts/install.sh --skip-build", "подготовка компьютера", "env")) markDone(1);
   });
 
-  $("#btnFw").addEventListener("click", () => {
+  $("#btnAdbCheck").addEventListener("click", async () => {
+    if (DEMO) {
+      flags.adb = true; save(); applyGates();
+      setConn(true, "телефон: подключён");
+      logLine("[demo] adb: телефон найден, можно стягивать файлы", "ln-ok");
+      return;
+    }
+    logLine("$ adb devices; adb shell id", "ln-cmd");
+    try {
+      const out = String(await T.core.invoke("run_shell_capture", { script: "adb devices; adb shell id 2>&1 | head -2" }));
+      logLine(out.trim());
+      const lines = out.split("\n").filter(Boolean);
+      const ok = lines.some((l) => /\t(device|recovery)$/.test(l.trim()));
+      if (ok) {
+        flags.adb = true; save(); applyGates();
+        setConn(true, "телефон: подключён");
+        logLine("OK: телефон виден. Теперь нажми большую кнопку ниже.", "ln-ok");
+      } else {
+        setConn(false, "телефон: не виден");
+        logLine("Телефон не найден в нужном состоянии. В Android включи отладку по USB и разреши её на экране телефона, или оставь телефон в OrangeFox. Затем нажми «Проверить» ещё раз.", "ln-err");
+        openLogOnError();
+      }
+    } catch (e) { logLine("ошибка: " + e, "ln-err"); openLogOnError(); }
+  });
+
+  $("#btnFw").addEventListener("click", async () => {
     const script =
       "FW=" + K() + "/firmware/davinci/fw; mkdir -p $FW; " +
       "for f in a630_sqe.fw a618_gmu.bin a615_zap.mdt a615_zap.b00 a615_zap.b01 a615_zap.b02; do adb exec-out cat /vendor/firmware/$f > $FW/$f; done; ls -lh $FW";
-    runShell(script, "прошивки с телефона", "fw", 2);
+    if (await runShell(script, "стягиваю файлы с телефона", "fw")) {
+      flags.fw = true; save(); applyGates(); markDone(2);
+    }
   });
 
   $("#btnXblDump").addEventListener("click", () =>
     runShell('adb shell "dd if=/dev/block/bootdevice/by-name/xbl of=/tmp/xbl.img" && adb pull /tmp/xbl.img ~/xbl.img && ls -lh ~/xbl.img',
-      "дамп xbl", "fw", null));
+      "снимаю xbl с телефона", "fw"));
 
-  $("#btnUefi").addEventListener("click", () => {
+  $("#btnUefi").addEventListener("click", async () => {
     const x = $("#xblPath").value.trim();
-    if (!DEMO && !x) { logLine("укажи папку EXTRACT (вывод UEFIReader)", "ln-err"); return; }
-    runShell("cd " + repo() + " && XBL_EXTRACT=" + (x || "~/xbl-extract") + " ./scripts/install.sh", "UEFI и установка", "build", 2);
+    if (!DEMO && !x) { logLine("сначала укажи папку EXTRACT", "ln-err"); openLogOnError(); return; }
+    if (await runShell("cd " + repo() + " && XBL_EXTRACT=" + (x || "~/xbl-extract") + " ./scripts/install.sh", "собираю UEFI", "build")) markDone(2);
   });
 
-  $("#btnBuild").addEventListener("click", () => {
-    const pre = $("#optPrebuilt").checked ? " --prebuilt" : "";
-    runShell("cd " + repo() + " && ./scripts/install.sh" + pre, "сборка", "build", 3);
+  $("#btnBuild").addEventListener("click", async () => {
+    const mode = (document.querySelector('input[name="buildmode"]:checked') || {}).value || "prebuilt";
+    const script = "cd " + repo() + " && ./scripts/install.sh" + (mode === "prebuilt" ? " --prebuilt" : "");
+    if (await runShell(script, "сборка iOS", "build")) markDone(3);
   });
 
-  $("#btnGptRecon").addEventListener("click", () => {
+  $("#btnGptRecon").addEventListener("click", async () => {
     const script =
       'adb shell "dd if=/dev/block/sda of=/tmp/gpt-head.bin bs=4096 count=6; dd if=/dev/block/sda of=/tmp/gpt-tail.bin bs=4096 skip=15304699 count=5" && ' +
       "adb pull /tmp/gpt-head.bin ~/gpt-head.bin && adb pull /tmp/gpt-tail.bin ~/gpt-tail.bin && " +
       "python3 - <<'PYEOF'\n" + GPT_PARSE_PY + "\nPYEOF";
-    runShell(script, "разбор GPT", "recon", null);
+    if (await runShell(script, "читаю карту разделов", "recon")) { flags.recon = true; save(); applyGates(); }
   });
 
-  $("#btnGptBuild").addEventListener("click", () => {
+  $("#btnGptBuild").addEventListener("click", async () => {
     const script = "cat > ~/fixgpt.py <<'PYEOF'\n" + GPT_BUILD_PY + "\nPYEOF\npython3 ~/fixgpt.py";
-    runShell(script, "сборка новой GPT", "gptbuild", 4);
+    if (await runShell(script, "готовлю новую карту разделов (пока только на компьютере)", "gptbuild")) { flags.gptbuild = true; save(); applyGates(); }
   });
 
   $("#btnGptWrite").addEventListener("click", async () => {
-    const ok = await confirmAction("Записать GPT в телефон?",
-      "userdata будет ужата, появится раздел darwin. Данные на /data переформатируются следующим шагом в OrangeFox. Убедись, что бэкап лежит вне телефона (флешка/ноутбук).");
+    const ok = await confirmAction("Записать новую карту в телефон?",
+      "Android станет короче, появится раздел darwin. Данные переформатируются следующим шагом в OrangeFox — бэкап должен лежать на флешке или ноутбуке. Телефон перезагрузится в recovery.");
     if (!ok) return;
     const script =
       "adb push ~/gpt-head-new.bin /tmp/gpt-head-new.bin && adb push ~/gpt-tail-new.bin /tmp/gpt-tail-new.bin && " +
@@ -252,9 +313,16 @@ for i in range(n):
       'adb shell "dd if=/tmp/gpt-head-new.bin of=/dev/block/sda bs=4096 count=6" && ' +
       'adb shell "dd if=/tmp/gpt-tail-new.bin of=/dev/block/sda bs=4096 seek=15304699 count=5" && ' +
       'adb shell sync && adb reboot recovery';
-    runShell(script, "запись GPT", "gptbuild", 4);
+    if (await runShell(script, "записываю карту разделов", "gptbuild")) markDone(4);
   });
-  $("#btnRebootRecovery").addEventListener("click", () => runShell("adb reboot recovery", "recovery", null, null));
+  $("#btnRebootRecovery").addEventListener("click", () => runShell("adb reboot recovery", "перезагрузка в recovery", null));
+
+  $("#btnSu").addEventListener("click", async () => {
+    const script =
+      "cat > /tmp/su <<'SUEOF'\n#!/system/bin/sh\nif [ \"$1\" = \"-c\" ]; then shift; exec /system/bin/sh -c \"$*\"; fi\nexec /system/bin/sh\nSUEOF\n" +
+      'adb push /tmp/su /sbin/su && adb shell "chmod 755 /sbin/su; su -c id"';
+    if (await runShell(script, "готовлю телефон", null)) { flags.su = true; save(); applyGates(); }
+  });
 
   $("#btnJson").addEventListener("click", () => {
     const data = {
@@ -264,45 +332,55 @@ for i in range(n):
     };
     const script = "mkdir -p " + K() + "/firmware/davinci && cat > " + K() + "/firmware/davinci/darwin.json <<'JSONEOF'\n" +
       JSON.stringify(data, null, 2) + "\nJSONEOF\ncat " + K() + "/firmware/davinci/darwin.json";
-    runShell(script, "darwin.json", null, 5);
+    runShell(script, "сохраняю параметры раздела", null);
   });
 
-  $("#btnSu").addEventListener("click", () => {
-    const script =
-      "cat > /tmp/su <<'SUEOF'\n#!/system/bin/sh\nif [ \"$1\" = \"-c\" ]; then shift; exec /system/bin/sh -c \"$*\"; fi\nexec /system/bin/sh\nSUEOF\n" +
-      'adb push /tmp/su /sbin/su && adb shell "chmod 755 /sbin/su; su -c id"';
-    runShell(script, "su-шим", null, null);
+  $("#btnPlan").addEventListener("click", async () => {
+    // darwin.json должен существовать до plan — сохраняем тихо перед проверкой
+    const data = {
+      lun: +$("#djLun").value, partition: +$("#djPart").value,
+      first: +$("#djFirst").value, last: +$("#djLast").value,
+      type: $("#djType").value.trim(), unique: $("#djUnique").value.trim(), node: $("#djNode").value.trim(),
+    };
+    const saveScript = "mkdir -p " + K() + "/firmware/davinci && cat > " + K() + "/firmware/davinci/darwin.json <<'JSONEOF'\n" +
+      JSON.stringify(data, null, 2) + "\nJSONEOF";
+    if (!DEMO) {
+      try { await T.core.invoke("run_shell", { script: saveScript }); } catch (e) { logLine("не удалось сохранить darwin.json: " + e, "ln-err"); return; }
+    }
+    if (await runShell("cd " + K() + " && python3 darwin/tools/darwin-write.py plan ../ios27/system27-full.apfs 0", "проверка перед записью", "plan")) {
+      flags.plan = true; save(); applyGates();
+      logLine("Проверка пройдена. Теперь можно записывать — кнопка ниже.", "ln-ok");
+    }
   });
-
-  $("#btnPlan").addEventListener("click", () =>
-    runShell("cd " + K() + " && python3 darwin/tools/darwin-write.py plan ../ios27/system27-full.apfs 0", "plan записи", "plan", 5));
 
   $("#btnWrite").addEventListener("click", async () => {
-    const ok = await confirmAction("Записать систему в darwin?",
-      "Будет записано ~5.6 ГБ в раздел darwin этого телефона. Скрипт сначала сверит GPT и sha256, после записи перечитает раздел и сверит контрольную сумму. Во время записи не отключай USB.");
+    const ok = await confirmAction("Записать iOS в раздел телефона?",
+      "Запись займёт около 5 минут — не отключай кабель. Скрипт сверит телефон до и после записи по контрольной сумме. Android при этом не страдает.");
     if (!ok) return;
-    runShell("cd " + K() + " && DARWIN_WRITE=yes python3 darwin/tools/darwin-write.py write ../ios27/system27-full.apfs 0", "запись системы", "plan", 5);
+    if (await runShell("cd " + K() + " && DARWIN_WRITE=yes python3 darwin/tools/darwin-write.py write ../ios27/system27-full.apfs 0", "записываю iOS в телефон", "write")) markDone(5);
   });
 
-  $("#btnRun").addEventListener("click", () => {
+  $("#btnRun").addEventListener("click", async () => {
     const secs = (document.querySelector('input[name="sess"]:checked') || {}).value || "900";
     const args = [];
     if ($("#runGpu").checked) args.push("gpu=1", "metal=1", "metal_procs=backboardd");
     if ($("#runSound").checked) args.push("adsp=1", "sound=3");
     if ($("#runTone").checked) args.push("audio_tone=1");
-    const script = "cd " + K() + " && RUN_SECS=" + secs + " scripts/davinci.sh run" + (args.length ? " " + args.join(" ") : "");
-    runShell(script, "сессия iOS 27", "run", 6);
+    const script = "adb reboot bootloader; sleep 4; cd " + K() + " && RUN_SECS=" + secs + " scripts/davinci.sh run" + (args.length ? " " + args.join(" ") : "");
+    if (await runShell(script, "загружаю iOS 27", "run")) markDone(6);
   });
   $("#btnStop").addEventListener("click", () => {
     const script = "cd " + K() + " && ./bench stop";
     if (DEMO) { logLine("$ " + script, "ln-cmd"); logLine("[demo] сессия остановлена, телефон возвращается в Android", "ln-ok"); return; }
-    T.core.invoke("run_shell", { script }).then((c) => logLine("bench stop: код " + c, c === 0 ? "ln-ok" : "ln-err"))
+    logLine("$ " + script, "ln-cmd");
+    T.core.invoke("run_shell", { script }).then((c) => logLine(c === 0 ? "сессия остановлена, телефон возвращается в Android" : "bench stop: код " + c, c === 0 ? "ln-ok" : "ln-err"))
       .catch((e) => logLine("ошибка: " + e, "ln-err"));
   });
 
   // ---------- boot ----------
   initPlatform();
-  logLine(DEMO ? "Браузерный предпросмотр приложения (демо-режим)." : "mi9t-hackios: готово к работе.", "ln-ok");
-  logLine("В приложении все кнопки выполняют те же команды, что в docs/BUILD-27.md.", "");
+  logLine(DEMO ? "Это демо в браузере: кнопки показывают, как всё будет работать." : "mi9t-hackios: готово. Идём по шагам сверху вниз.", "ln-ok");
   gotoStep(1);
+  applyGates();
+  refreshSegments();
 })();

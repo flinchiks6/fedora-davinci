@@ -20,6 +20,9 @@ jobs:
   build:
     strategy:
       fail-fast: false
+      # По очереди: параллельные джобы tauri-action создавали ДВА черновика с одним тегом
+      # (гонка releaseDraft). По очереди вторая платформа находит существующий черновик и дополняет его.
+      max-parallel: 1
       matrix:
         include:
           - platform: ubuntu-24.04
