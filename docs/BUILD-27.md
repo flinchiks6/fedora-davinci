@@ -295,6 +295,39 @@ adb shell "cat /sys/block/sda/sda32/size; cat /sys/block/sda/sda33/size"
 Учти: бэкап OrangeFox раздела Data обычно не включает `/data/media` (фото с внутренней памяти) —
 если они нужны, достань их из папки бэкапа на флешке вручную.
 
+#### Архивный fallback: ручная очистка userdata, если OrangeFox не монтирует /data
+
+Прецедент (OrangeFox R12.0, davinci): после ужатия `userdata` рекавери пишет
+`Can't probe device /dev/block/sda32` и `Unable to mount '/data'`, в списке разделов
+размер `/data` остаётся старым (~52803MB при фактических 28907520 КиБ у `sda32`), а
+GUI-вайп падает с `Unable to wipe Data` / `Unable to format to remove encryption`
+(внутри — `sload_f2fs ... ERROR: 255`). Причина: живой decrypted `dm-5` поверх уже
+ужатого раздела; `/system/bin/make_f2fs /dev/block/sda32` в такой ситуации честно
+отвечает `In use by the system!`. `adb sideload` с нашим install-zip тут не помогает
+ещё и потому, что `system.apfs` лежит соседним файлом, а в sideload-потоке соседа нет.
+
+Рабочий обход (внутренняя память будет стёрта; исходники нужны на ПК/USB):
+
+1. На ПК из fastboot сотри раздел без генерации образа на хосте:
+   `fastboot erase userdata` (не `fastboot format userdata`: на некоторых хостах он
+   падает на `.../platform-tools/make_f2fs failed ... Cannot generate image for userdata`).
+   Затем `fastboot reboot recovery` или Vol+ + Power.
+2. Если GUI Format Data всё ещё недоступен, в shell телефона (`davinci:#`, не на ПК)
+   по одной команде: `umount /data`, `umount /sdcard`, при живом `dm-5` —
+   `dmsetup remove dm-5` или `dmctl delete dm-5`; проверь, что `mount | grep ' /data '`
+   пустой, и только потом `/system/bin/make_f2fs /dev/block/sda32`.
+3. `mkdir -p /data/media/0`, `mount -t f2fs /dev/block/sda32 /data`, проверка
+   `df -h /data` (~28G). Файлы для установки класть в `/data/media/0`, не надеясь
+   на GUI-«внутреннюю память».
+
+Последствие ручной очистки обычное, а не «телефон сломан»: в `/metadata` могут остаться
+старые ключи metadata-encryption под уже стёртый/plain-f2fs userdata, а GPT остаётся
+кастомной 33-записной. Для iOS это неважно (система живёт в `boot`+`darwin`); чинится
+при возврате на Android штатно: стоковый boot/GPT → Reboot → Recovery →
+Wipe → Format Data → первый запуск Android. Если и после восстановления стоковой GPT
+OrangeFox не монтирует `/data` и Format Data недоступен, точечно удали старые ключи
+`rm -rf /metadata/vold/metadata_encryption/*` в recovery-shell и повтори Format Data.
+
 ### 6.6. `su` для `darwin-write.py` и файл `darwin.json`
 
 Скрипт записи ходит в телефон через `adb shell su -c ...`, а в OrangeFox бинарника `su` нет
@@ -558,7 +591,8 @@ persistent-образ, отдельный экран меню не нужен (�
 - `userdata` не конвертируется в HFS+ и установщиком не форматируется.
   После применения/отката разметки перед загрузкой Android нужен ручной
   **Wipe → Format Data** (размер userdata в таблице изменился) — установщик
-  печатает об этом. При откате Restore-zip'ом содержимое `darwin` не
+  печатает об этом. Если OrangeFox не монтирует `/data` и GUI-вайп недоступен,
+  см. архивный fallback ручной очистки userdata в шаге 6.5. При откате Restore-zip'ом содержимое `darwin` не
   затирается, но запись о нём уйдёт из GPT вместе со стоковой таблицей;
   убрать раздел и вернуть место — [RESTORE.md](RESTORE.md), уровень 2.
 
