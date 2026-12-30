@@ -151,7 +151,16 @@ prepare_jb() {
 		run curl -fL --retry 3 -o "$troll_tar" "https://github.com/opa334/TrollStore/releases/latest/download/TrollStore.tar" || die "не скачался TrollStore.tar — скачай вручную с https://github.com/opa334/TrollStore/releases и запусти с --trollstore=/path/to/TrollStore.tar"
 	fi
 	if [ "$DRY_RUN" != "1" ]; then
-		tar -tf "$troll_tar" 2>/dev/null | grep -q 'TrollStore.app/TrollStore' || die "в $troll_tar нет TrollStore.app/TrollStore — архив битый или не тот релиз TrollStore"
+		# без пайплайна: tar | grep -q при pipefail ловит SIGPIPE у tar после match'а grep'а — ложный отказ на медленных дисках
+		local troll_list
+		troll_list=$(tar -tf "$troll_tar" 2>/dev/null) || die "не могу прочитать $troll_tar как tar-архив — он битый?"
+		case "$troll_list" in
+		*"TrollStore.app/TrollStore"*) ;;
+		*)
+			echo "первые записи в архиве:"; printf '%s\n' "$troll_list" | head -20 || true
+			die "в $troll_tar нет TrollStore.app/TrollStore — архив битый или не тот релиз TrollStore"
+			;;
+		esac
 		command -v ldid >/dev/null 2>&1 || [ -x "$THEOS_DIR/toolchain/linux/iphone/bin/ldid" ] || die "для JB нужен ldid на хосте (шаг 4 его качает) — поставь ldid и запусти снова"
 	fi
 	if [ "$jb_prefix" = "$jb_cache" ]; then
