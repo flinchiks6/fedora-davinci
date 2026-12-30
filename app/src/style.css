@@ -166,3 +166,22 @@ body {
   .steps { width: 204px; flex-basis: 204px; }
   .main { padding: 20px 18px 24px; }
 }
+/* телефон / узкое окно: шаги — горизонтальной полосой сверху, панель — под ней */
+@media (max-width: 720px) {
+  .layout { flex-direction: column; }
+  .steps {
+    width: 100%; flex: 0 0 auto; flex-direction: row; overflow-x: auto;
+    border-right: 0; border-bottom: 1px solid var(--line); padding: 10px;
+    scrollbar-width: none;
+  }
+  .steps::-webkit-scrollbar { display: none; }
+  .step { flex: 0 0 auto; width: auto; }
+  .step-txt small, .side-note { display: none; }
+  .main { padding: 16px 14px 22px; }
+  .panel h1 { font-size: 21px; }
+  .topbar { padding: 0 12px; }
+  .brand-name { font-size: 14px; }
+  .chip:not(.chip-demo) { display: none; }
+  .console { height: 180px; }
+  .grid-form { grid-template-columns: repeat(2, 1fr); }
+}
