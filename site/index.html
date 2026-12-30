@@ -86,8 +86,14 @@ h1 .thin{color:var(--mut);font-weight:500}
 /* телефон без фона + парение и наклон */
 .phone-shot{position:relative;max-width:450px;width:100%;margin:0 auto;perspective:900px}
 .phone-shot::before{content:"";position:absolute;inset:-6% -10%;z-index:-1;background:radial-gradient(ellipse 62% 55% at 50% 46%,rgba(130,165,255,.20),transparent 68%);filter:blur(6px)}
-.phone-tilt{position:relative;transform-style:preserve-3d;will-change:transform}
-.phone-float{display:block;width:100%;animation:floaty 7s ease-in-out infinite;filter:drop-shadow(0 34px 44px rgba(0,0,0,.65))}
+.phone-tilt{position:relative;width:fit-content;margin:0 auto;transform-style:preserve-3d;will-change:transform}
+.device{position:relative;width:min(300px,100%);margin:0 auto;background:#0a0a0c;border:1px solid rgba(255,255,255,.22);border-radius:46px;padding:12px 10px 14px;box-shadow:inset 0 0 0 2px #17171b,inset 0 0 0 3px rgba(255,255,255,.05),0 44px 90px rgba(0,0,0,.72),0 0 90px rgba(255,255,255,.06);animation:floaty 7s ease-in-out infinite}
+.device::before{content:"";position:absolute;right:-3px;top:118px;width:3px;height:66px;border-radius:0 3px 3px 0;background:#33333a}
+.device::after{content:"";position:absolute;right:-3px;top:196px;width:3px;height:44px;border-radius:0 3px 3px 0;background:#2a2a30}
+.device-speaker{position:absolute;top:5px;left:50%;transform:translateX(-50%);width:36px;height:4px;border-radius:2px;background:#26262c}
+.device-screen{position:relative;border-radius:36px;overflow:hidden;aspect-ratio:634/1395;box-shadow:inset 0 0 0 1px rgba(255,255,255,.09)}
+.device-screen img{width:100%;height:100%;object-fit:cover;display:block}
+.device-screen::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,rgba(255,255,255,.10),transparent 42%);pointer-events:none}
 @keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-11px)}}
 .badge-float{position:absolute;left:-14px;bottom:30px;background:rgba(12,12,12,.86);backdrop-filter:blur(10px);border:1px solid var(--line2);border-radius:14px;padding:11px 15px;font-size:12.5px;animation:floaty 7s ease-in-out -2s infinite}
 .badge-float b{display:block;font-size:13px}
@@ -166,6 +172,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);padding:36px
   .card,.step-card{padding:20px}
   .grid3,.steps3{margin-top:30px}
   .phone-shot{max-width:330px}
+  .device{width:min(250px,78vw)}
   .badge-float{bottom:16px;font-size:11.5px;padding:9px 12px}
   .badge-float b{font-size:12px}
   .req-row .k,.req-row .v{padding:13px 16px}
@@ -187,7 +194,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);padding:36px
 @media (prefers-reduced-motion:reduce){
   .reveal{opacity:1;transform:none;transition:none}
   .rise{opacity:1;animation:none}
-  .phone-float,.badge-float,.eyebrow .dot{animation:none}
+  .device,.badge-float,.eyebrow .dot{animation:none}
   .btn::after{display:none}
   html{scroll-behavior:auto}
 }
@@ -248,7 +255,7 @@ footer{position:relative;z-index:1;border-top:1px solid var(--line);padding:36px
     </div>
     <div class="phone-shot rise" style="animation-delay:.18s">
       <div class="phone-tilt" id="phoneTilt">
-        <img class="phone-float" src="assets/phone-hero-v3.png" width="523" height="1100" alt="Xiaomi Mi 9T с iOS 27 на экране">
+        <div class="device"><span class="device-speaker"></span><div class="device-screen"><img src="assets/ios-screen.jpg" width="720" height="1584" alt="Xiaomi Mi 9T с iOS 27 на экране"></div></div>
         <div class="badge-float"><b>Домашний экран. Настоящий.</b><span>тач · GPU/Metal · Wi-Fi · звук</span></div>
       </div>
     </div>
