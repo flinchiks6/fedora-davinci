@@ -198,6 +198,13 @@ need_file "${LOADER_EFI:-$KERNEL_DIR/arch/arm64/boot/loader-davinci.efi}" "за�
 if [ -n "$RESIDENT_FILE" ]; then
 	need_file "$RESIDENT_FILE" "resident-образ (обычно $IOS_DIR/flashboot.apfs)"
 fi
+if [ -n "$RESIDENT_FILE" ] && [ -n "${LOADER_EFI:-}" ] && [ -f "$LOADER_EFI" ]; then
+	# loader без resident-патча entry "resident" молча игнорирует: md0 не поднимется,
+	# GUI не будет, а внешне сборка выглядит успешной. payload.c ищет строку "resident".
+	if ! grep -a -q "resident" "$LOADER_EFI"; then
+		die "loader $LOADER_EFI без resident-поддержки (в бинаре нет строки resident): примени patches/hakios-loader-resident-payload.patch в дереве ядра и пересобери loader (./arch/arm64/boot/build.sh), либо возьми свежий prebuilt-релиз"
+	fi
+fi
 if [ -z "$RAMDISK_FILE" ]; then
 	if [ -n "$RESIDENT_FILE" ]; then
 		# Конфигурация bench: корень md0 — resident-образ, payload ramdisk — md1 (/hakios).

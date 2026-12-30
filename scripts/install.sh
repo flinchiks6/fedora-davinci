@@ -173,6 +173,24 @@ prepare_jb() {
 	echo "JB: префикс $jb_prefix; TrollStore.tar $troll_tar"
 }
 
+prepare_resident() {
+	say "loader: resident-патч (persistent без ПК: flashboot резидентно + root26 вторым образом)"
+	local p="$REPO/patches/hakios-loader-resident-payload.patch"
+	if [ "$DRY_RUN" = "1" ]; then
+		echo "[dry-run] git -C $KERNEL apply $p (если ещё не применён)"
+		return 0
+	fi
+	[ -f "$p" ] || die "нет патча $p"
+	if git -C "$KERNEL" apply --check "$p" 2>/dev/null; then
+		git -C "$KERNEL" apply "$p" || die "resident-патч loader не применился к дереву ядра — оно изменено вручную? Проверь: git -C $KERNEL status"
+		echo "resident-патч loader применён"
+	elif git -C "$KERNEL" apply --reverse --check "$p" 2>/dev/null; then
+		echo "resident-патч loader уже применён"
+	else
+		die "resident-патч не применился и не отменён обратно чисто — дерево ядра изменено вручную? Проверь: git -C $KERNEL status"
+	fi
+}
+
 # ---------------------------------------------------------------- семья системы
 detect_family() {
 	if command -v pacman >/dev/null 2>&1; then
@@ -487,6 +505,7 @@ elif [ "$PREBUILT" = "1" ]; then
 	fi
 	if [ "$PB_OK" != "1" ]; then
 		warn "prebuilt не скачался (релиз ещё не опубликован?) — собираю из исходников как обычно"
+		prepare_resident
 		run_in "$KERNEL" ./scripts/davinci.sh build
 	else
 		# Пакет устройства (board() в davinci.sh) — нужен bench/root26
@@ -519,6 +538,7 @@ elif [ "$PREBUILT" = "1" ]; then
 	run_in "$KERNEL" ./scripts/davinci.sh system
 else
 	prepare_jb
+	prepare_resident
 	run_in "$KERNEL" ./scripts/davinci.sh build
 	run_in "$KERNEL" ./scripts/davinci.sh system
 fi
