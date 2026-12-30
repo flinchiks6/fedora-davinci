@@ -1,0 +1,2388 @@
+# mi9t-hackios: JB support for davinci (Procursus + Sileo + ElleKit + TrollStore), adapted from
+# hxfuxyy/iPadOS-nabu@27.2 (components/tweaks and darwin/tools/mkimage26.py TrollStore parts)
+# under APSL-2.0 (see that repository's LICENSE/NOTICE.md). Upstream davinci already had the
+# /jb prefix in mkimage26.py and mk-jb.sh; this patch adds the TrollStore adapter
+# (trollinstall/persona shim/custom uicache), the jb-boot launchd job in root26-darwin.sh,
+# apt setup at boot, and ldid/libplist3 to the bootstrap preinstall list.
+# Apply in the kernel checkout: git apply ../../patches/hakios-jb-davinci.patch
+# (scripts/install.sh --jb does this automatically and exports JB=1.)
+#
+diff --git a/components/tweaks/tools/apt.conf b/components/tweaks/tools/apt.conf
+new file mode 100644
+index 0000000..ab9f9bc
+--- /dev/null
++++ b/components/tweaks/tools/apt.conf
+@@ -0,0 +1,4 @@
++Acquire::http::Timeout "45";
++Acquire::https::Timeout "45";
++Acquire::Retries "2";
++Acquire::https::CaInfo "/var/jb/etc/ssl/certs/cacert.pem";
+diff --git a/components/tweaks/tools/build-trollinstall.sh b/components/tweaks/tools/build-trollinstall.sh
+new file mode 100755
+index 0000000..953211c
+--- /dev/null
++++ b/components/tweaks/tools/build-trollinstall.sh
+@@ -0,0 +1,13 @@
++#!/bin/bash
++set -euo pipefail
++RN=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)
++source "$RN/darwin/userland/env.sh"
++mkdir -p "$OBJ"
++CC="xnu-clang -arch arm64 -isysroot $SDK -O2 -mios-version-min=16.0"
++$CC -fobjc-arc -Wall -Wextra -framework Foundation -larchive -o "$OBJ/trollinstall" "$RN/components/tweaks/trollinstall.m"
++"$LDID" -Cadhoc -S"$RN/components/tweaks/trollinstall.entitlements" "$OBJ/trollinstall"
++$CC -Wall -Wextra -dynamiclib -install_name /Applications/TrollStore.app/persona.dylib \
++    -o "$OBJ/trollstore-persona.dylib" "$RN/components/tweaks/trollstore-persona.c"
++"$LDID" -Cadhoc -S "$OBJ/trollstore-persona.dylib"
++$CC -fobjc-arc -Wall -Wextra -framework Foundation -o "$OBJ/uicache" "$RN/components/tweaks/uicache.m"
++"$LDID" -Cadhoc -S"$RN/components/tweaks/uicache.entitlements" "$OBJ/uicache"
+diff --git a/components/tweaks/tools/jb-apt-setup.sh b/components/tweaks/tools/jb-apt-setup.sh
+new file mode 100755
+index 0000000..86211f0
+--- /dev/null
++++ b/components/tweaks/tools/jb-apt-setup.sh
+@@ -0,0 +1,67 @@
++#!/var/jb/bin/sh
++set -eu
++PATH=/var/jb/usr/sbin:/var/jb/usr/bin:/var/jb/bin:/usr/bin:/bin
++export PATH
++cd /var/jb
++
++if ! pw groupshow _apt >/dev/null 2>&1; then
++    pw groupadd _apt
++fi
++master=/var/jb/etc/master.passwd
++apt_group=$(pw groupshow _apt)
++apt_gid=${apt_group#*:*:}
++apt_gid=${apt_gid%%:*}
++case "$apt_gid" in
++    ''|*[!0-9]*|4294967295) exit 1 ;;
++esac
++if grep -q '^_apt:[^:]*:[0-9]*:4294967295:' "$master"; then
++    staged=$(mktemp "${master}.XXXXXX")
++    trap 'rm -f "$staged"' EXIT
++    sed "s/^\(_apt:[^:]*:[0-9]*:\)4294967295:/\1$apt_gid:/" "$master" > "$staged"
++    chmod 0600 "$staged"
++    mv -f "$staged" "$master"
++    trap - EXIT
++    echo "jb-apt: repaired the invalid _apt group ID"
++fi
++pwd_mkdb -p "$master"
++if ! pw usershow _apt >/dev/null 2>&1; then
++    pw useradd _apt -g _apt -d /var/jb/var/empty -s /var/jb/usr/sbin/nologin
++elif [ "$(id -gn _apt)" != _apt ]; then
++    pw usermod _apt -g _apt
++fi
++[ "$(id -gn _apt)" = _apt ]
++[ "$(id -g _apt)" != 4294967295 ]
++
++mkdir -p etc/apt/sources.list.d etc/apt/apt.conf.d etc/apt/trusted.gpg.d \
++    var/lib/apt/lists/partial var/cache/apt/archives/partial var/lib/apt/sileolists/partial
++chown root:wheel etc/apt/sources.list.d var/lib/apt/lists var/cache/apt/archives
++chmod 0755 etc/apt/sources.list.d var/lib/apt/lists var/cache/apt/archives
++chown _apt:wheel var/lib/apt/lists/partial var/cache/apt/archives/partial
++chmod 0700 var/lib/apt/lists/partial var/cache/apt/archives/partial
++chown mobile:mobile var/lib/apt/sileolists var/lib/apt/sileolists/partial
++chmod 0755 var/lib/apt/sileolists var/lib/apt/sileolists/partial
++
++config=etc/apt/apt.conf.d/10hakios.conf
++if ! cmp -s "$1" "$config"; then
++    staged=$(mktemp "${config}.XXXXXX")
++    trap 'rm -f "$staged"' EXIT
++    install -m 0644 "$1" "$staged"
++    mv -f "$staged" "$config"
++fi
++
++if [ -d Applications/Sileo.app ] && [ ! -L Applications/Sileo.app ] &&
++    [ -f /Applications/Sileo.app/Info.plist ] &&
++    cmp -s Applications/Sileo.app/Info.plist /Applications/Sileo.app/Info.plist; then
++    saved=var/lib/hakios/stock-apps/Sileo.app
++    if [ ! -e "$saved" ] && [ ! -L "$saved" ]; then
++        mkdir -p var/lib/hakios/stock-apps
++        if mv Applications/Sileo.app "$saved"; then
++            echo "jb-apt: Sileo uses its system application path"
++        fi
++    fi
++fi
++
++test -s etc/ssl/certs/cacert.pem
++test -x usr/bin/apt-key
++test -x usr/bin/gpgv
++echo "jb-apt: writable lists prepared for $(id _apt)"
+diff --git a/components/tweaks/tools/jb-boot.sh b/components/tweaks/tools/jb-boot.sh
+new file mode 100755
+index 0000000..205df78
+--- /dev/null
++++ b/components/tweaks/tools/jb-boot.sh
+@@ -0,0 +1,59 @@
++#!/var/jb/bin/sh
++export PATH=/var/jb/usr/bin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/sbin:/usr/bin:/bin
++export HOME=/var/root
++[ -d /var/jb ] || exit 0
++exec >>/dev/console 2>&1
++echo 'jb-boot: configuring the Procursus prefix'
++
++repair_dpkg_lists() (
++    db=/var/jb/Library/dpkg
++    seed=/jb/Library/dpkg
++    [ -d /jb ] || seed=/private/preboot/jb/Library/dpkg
++    query=/var/jb/usr/bin/dpkg-query
++    "$query" --admindir="$db" -W -f='${db:Status-Status} ${Package} ${Version}\n' | while read -r state package version; do
++        [ "$state" = installed ] || continue
++        list=$db/info/$package.list
++        [ ! -e "$list" ] && [ ! -L "$list" ] || continue
++        temporary=$(mktemp "$list.XXXXXX") || exit 1
++        how=empty
++        if [ -s "$seed/info/$package.list" ] &&
++            [ "$("$query" --admindir="$seed" -W -f='${Version}' "$package" 2>/dev/null)" = "$version" ]; then
++            cat "$seed/info/$package.list" > "$temporary" || { rm -f "$temporary"; exit 1; }
++            how=seed
++        fi
++        chmod 0644 "$temporary" && mv -f "$temporary" "$list" || { rm -f "$temporary"; exit 1; }
++        echo "jb-boot: dpkg file list for $package $version restored ($how)"
++    done
++)
++repair_dpkg_lists || echo 'jb-boot: could not restore dpkg file lists'
++
++# davinci adaptation: nabu runs this from init (prepare_jb); here the launchd jb job runs it once per boot.
++if [ -f /hakios/etc/jb-apt-setup.sh ] && [ -f /hakios/etc/jb-apt.conf ]; then
++    /var/jb/bin/sh /hakios/etc/jb-apt-setup.sh /hakios/etc/jb-apt.conf || echo 'jb-boot: apt setup failed'
++fi
++
++if [ -x /hakios/bin/uicache ] && [ -d /var/jb/usr/bin ]; then
++    if [ -L /var/jb/usr/bin ]; then
++        target=$(readlink /var/jb/usr/bin)
++        rm -f /var/jb/usr/bin && mkdir -p /var/jb/usr/bin
++        for f in "$target"/*; do
++            ln -s "$f" "/var/jb/usr/bin/${f##*/}"
++        done
++    fi
++    rm -f /var/jb/usr/bin/uicache && ln -s /hakios/bin/uicache /var/jb/usr/bin/uicache && \
++        echo 'jb-boot: linked /var/jb/usr/bin/uicache -> /hakios/bin/uicache'
++fi
++/var/jb/usr/libexec/firmware
++for package in debianutils dash bash zsh vi; do
++    script=/var/jb/Library/dpkg/info/$package.postinst
++    [ ! -x "$script" ] || "$script" configure 99999
++done
++mkdir -p /var/jb/etc/sudoers.d
++printf 'mobile ALL=(ALL) NOPASSWD: ALL\n' > /var/jb/etc/sudoers.d/mobile
++chown 0:0 /var/jb/etc/sudoers.d/mobile && chmod 0440 /var/jb/etc/sudoers.d/mobile
++if [ -f /var/jb/usr/lib/libellekit.dylib ]; then
++    chmod 0755 /var/jb/usr/lib/libellekit.dylib
++fi
++if [ -x /hakios/bin/uicache ] && [ -d /var/jb/Applications ]; then
++    /hakios/bin/uicache --repair-registered || echo 'jb-boot: uicache execute-bit scan failed'
++fi
+diff --git a/components/tweaks/tools/mk-jb.sh b/components/tweaks/tools/mk-jb.sh
+index a784188..8d200a6 100755
+--- a/components/tweaks/tools/mk-jb.sh
++++ b/components/tweaks/tools/mk-jb.sh
+@@ -108,7 +108,7 @@ ln -s /var/jb/usr/lib/TweakInject "$OUT/root/var/jb/Library/MobileSubstrate/Dyna
+ # port can be worked on. Nothing starts it -- a scenario does (userland/userland/rc.jobs.ssh) -- and the
+ # key that lets anyone in is not in the repository. dropbear would have been smaller, but its
+ # package here depends on libtomcrypt1 and libtommath1, which are in no suite of this repository.
+-PREINSTALL=${PREINSTALL-"debianutils launchctl preferenceloader openssh-server openssh-client openssh-sftp-server libssl3 libmd0"}
++PREINSTALL=${PREINSTALL-"debianutils launchctl preferenceloader openssh-server openssh-client openssh-sftp-server libssl3 libmd0 ldid libplist3"}
+ if [ -n "$PREINSTALL" ]; then
+ 	get "$MIRROR/dists/iphoneos-arm64-rootless/$SUITE/main/binary-iphoneos-arm64/Packages" Packages
+ 	MIRROR="$MIRROR" python3 "$ROOT/tools/jb-preinstall.py" "$OUT/root" "$OUT/debs/Packages" "$OUT/debs" $PREINSTALL
+diff --git a/components/tweaks/trollinstall.entitlements b/components/tweaks/trollinstall.entitlements
+new file mode 100644
+index 0000000..08fa2d4
+--- /dev/null
++++ b/components/tweaks/trollinstall.entitlements
+@@ -0,0 +1,12 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0"><dict>
++<key>platform-application</key><true/>
++<key>com.apple.private.security.no-container</key><true/>
++<key>com.apple.private.security.no-sandbox</key><true/>
++<key>com.apple.private.security.container-manager</key><true/>
++<key>com.apple.private.MobileContainerManager.allowed</key><true/>
++<key>com.apple.private.security.storage.AppDataContainers</key><true/>
++<key>com.apple.private.security.storage.MobileContainerManager</key><true/>
++<key>com.apple.private.security.storage.containers</key><true/>
++</dict></plist>
+diff --git a/components/tweaks/trollinstall.m b/components/tweaks/trollinstall.m
+new file mode 100644
+index 0000000..28942c0
+--- /dev/null
++++ b/components/tweaks/trollinstall.m
+@@ -0,0 +1,809 @@
++#import <Foundation/Foundation.h>
++#include <dlfcn.h>
++#include <fcntl.h>
++#include <signal.h>
++#include <spawn.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/file.h>
++#include <sys/stat.h>
++#include <sys/wait.h>
++#include <time.h>
++#include <unistd.h>
++#include <errno.h>
++#include <mach-o/loader.h>
++#include <mach-o/fat.h>
++
++/* Public libarchive ABI; the iPhone SDK ships the library but not these headers. */
++struct archive; struct archive_entry;
++extern struct archive *archive_read_new(void);
++extern int archive_read_support_format_zip(struct archive *);
++extern int archive_read_support_filter_all(struct archive *);
++extern int archive_read_open_filename(struct archive *, const char *, size_t);
++extern int archive_read_next_header(struct archive *, struct archive_entry **);
++extern const char *archive_entry_pathname(struct archive_entry *);
++extern const char *archive_entry_symlink(struct archive_entry *);
++extern const char *archive_entry_hardlink(struct archive_entry *);
++extern unsigned short archive_entry_filetype(struct archive_entry *);
++extern unsigned short archive_entry_perm(struct archive_entry *);
++extern ssize_t archive_read_data(struct archive *, void *, size_t);
++extern int archive_read_free(struct archive *);
++extern int archive_errno(struct archive *);
++
++@interface NSObject (MCM)
+++ (id)containerWithIdentifier:(NSString *)identifier createIfNecessary:(BOOL)create
++                     existed:(BOOL *)existed error:(NSError **)error;
++- (NSURL *)url;
+++ (id)applicationProxyForIdentifier:(NSString *)identifier;
++- (NSURL *)bundleURL;
++@end
++
++static NSFileManager *fm;
++static NSString *const bundles = @"/var/containers/Bundle/Application";
++static void say(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
++static void say(const char *fmt, ...)
++{
++    char line[2048];
++    va_list ap;
++    va_start(ap, fmt);
++    vsnprintf(line, sizeof(line), fmt, ap);
++    va_end(ap);
++    fputs(line, stderr);
++    int fd = open("/dev/console", O_WRONLY|O_NOCTTY|O_NONBLOCK);
++    if (fd >= 0) { write(fd, line, strlen(line)); close(fd); }
++}
++static int run(NSArray<NSString *> *args, NSString *output, int timeoutSec)
++{
++    char *argv[args.count + 1];
++    for (NSUInteger i = 0; i < args.count; i++) argv[i] = (char *)args[i].UTF8String;
++    argv[args.count] = NULL;
++    BOOL isUICache = [args[0].lastPathComponent isEqual:@"uicache"];
++    char *env[] = {"PATH=/var/jb/usr/bin:/var/jb/bin:/usr/bin:/bin", "HOME=/var/root", "TMPDIR=/var/tmp",
++                   isUICache ? "OS_ACTIVITY_DT_MODE=YES" : NULL,
++                   "ACTIVITY_LOG_STDERR=1", "CFLOG_FORCE_STDERR=1", NULL};
++    posix_spawn_file_actions_t actions;
++    posix_spawn_file_actions_init(&actions);
++    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
++    if (output) {
++        posix_spawn_file_actions_addopen(&actions, 1, output.fileSystemRepresentation,
++                                        O_WRONLY|O_CREAT|O_TRUNC, 0600);
++        if (isUICache)
++            posix_spawn_file_actions_adddup2(&actions, 1, 2);
++    }
++    pid_t pid; int status = 0;
++    int err = posix_spawn(&pid, argv[0], &actions, NULL, argv, env);
++    posix_spawn_file_actions_destroy(&actions);
++    if (err) { NSLog(@"trollinstall: spawn %@: %d", args[0], err); return 127; }
++    if (timeoutSec > 0) {
++        struct timespec start, now;
++        clock_gettime(CLOCK_MONOTONIC, &start);
++        for (;;) {
++            pid_t wp = waitpid(pid, &status, WNOHANG);
++            if (wp == pid) break;
++            if (wp < 0) { if (errno == EINTR) continue; return 127; }
++            clock_gettime(CLOCK_MONOTONIC, &now);
++            if (now.tv_sec - start.tv_sec >= timeoutSec) {
++                say("trollinstall: %s timed out after %ds (pid %d)\n", argv[0], timeoutSec, (int)pid);
++                kill(pid, SIGTERM);
++                BOOL reaped = NO;
++                for (int waited = 0; waited < 20; waited++) {
++                    wp = waitpid(pid, &status, WNOHANG);
++                    if (wp == pid || (wp < 0 && errno != EINTR)) { reaped = YES; break; }
++                    usleep(100000);
++                }
++                if (!reaped) {
++                    kill(pid, SIGKILL);
++                    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
++                }
++                return 124;
++            }
++            usleep(100000);
++        }
++    } else {
++        while (waitpid(pid, &status, 0) < 0) if (errno != EINTR) return 127;
++    }
++    if (WIFSIGNALED(status)) say("trollinstall: %s ended by signal %d\n", argv[0], WTERMSIG(status));
++    return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
++}
++static int cache(NSString *path, BOOL remove)
++{
++    NSString *uicache = access("/hakios/bin/uicache", X_OK) == 0 ?
++        @"/hakios/bin/uicache" : @"/var/jb/usr/bin/uicache";
++    NSString *output = [@"/var/tmp" stringByAppendingPathComponent:
++        [@"trollinstall-uicache-" stringByAppendingString:NSUUID.UUID.UUIDString]];
++    say("trollinstall: uicache %s %s\n", remove ? "-u" : "-p", path.UTF8String);
++    int status = run(remove ? @[uicache, @"-u", path] : @[uicache, @"-p", path], output, remove ? 15 : 45);
++    NSString *log = [NSString stringWithContentsOfFile:output encoding:NSUTF8StringEncoding error:nil];
++    if (log.length || status != 0)
++        NSLog(@"trollinstall: uicache %@ (exit %d): %@", remove ? @"unregister" : @"register", status, log ?: @"");
++    [fm removeItemAtPath:output error:nil];
++    BOOL reportedError = NO;
++    for (NSString *line in [log componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
++        if ([line hasPrefix:@"Error: Unable to register "] || [line hasPrefix:@"Error: Unable to unregister "]) {
++            reportedError = YES;
++            break;
++        }
++    }
++    if (status != 0 || reportedError) {
++        say("trollinstall: uicache %s %s failed (exit %d)\n", remove ? "-u" : "-p", path.UTF8String, status);
++        if (log.length) fprintf(stderr, "%s\n", log.UTF8String);
++        return status ? status : 1;
++    }
++    return 0;
++}
++static BOOL inside(NSString *path, NSString *base)
++{
++    return [path.stringByStandardizingPath hasPrefix:[base.stringByStandardizingPath stringByAppendingString:@"/"]];
++}
++/* Do not let a root archive extractor create devices, hard links, or traverse symlinks.
++ * Symlinks are delayed until all regular files have been written with O_NOFOLLOW|O_EXCL. */
++static BOOL unpack(NSString *ipa, NSString *stage)
++{
++    stage = stage.stringByStandardizingPath;
++    struct archive *a = archive_read_new(); struct archive_entry *e;
++    if (!a) { NSLog(@"trollinstall: could not allocate an archive reader"); return NO; }
++    archive_read_support_format_zip(a); archive_read_support_filter_all(a);
++    int status = archive_read_open_filename(a, ipa.fileSystemRepresentation, 65536);
++    if (status != 0) {
++        NSLog(@"trollinstall: opening IPA failed (archive status %d, error %d)", status, archive_errno(a));
++        archive_read_free(a);
++        return NO;
++    }
++    BOOL ok = YES;
++    NSMutableDictionary *links = [NSMutableDictionary dictionary];
++    NSUInteger index = 0;
++    int next = -1;
++    while (ok && (next = archive_read_next_header(a, &e)) == 0) {
++        index++;
++        const char *entryName = archive_entry_pathname(e);
++        NSString *name = entryName ? [NSString stringWithUTF8String:entryName] : nil;
++        if (!name || name.isAbsolutePath || [name.pathComponents containsObject:@".."] ||
++            archive_entry_hardlink(e)) {
++            NSLog(@"trollinstall: rejected path or hard link at IPA entry %lu", (unsigned long)index);
++            ok = NO;
++            break;
++        }
++        unsigned type = archive_entry_filetype(e);
++        NSString *path = [stage stringByAppendingPathComponent:name].stringByStandardizingPath;
++        if (type == S_IFDIR && [path isEqualToString:stage]) continue;
++        if (!inside(path, stage)) {
++            NSLog(@"trollinstall: IPA entry %lu resolves outside the extraction directory", (unsigned long)index);
++            ok = NO;
++            break;
++        }
++        if (type == S_IFDIR) {
++            ok = [fm createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil];
++        } else if (type == S_IFLNK) {
++            const char *link = archive_entry_symlink(e);
++            NSString *target = link ? [NSString stringWithUTF8String:link] : nil;
++            if (!target || target.isAbsolutePath ||
++                !inside([path.stringByDeletingLastPathComponent stringByAppendingPathComponent:target], stage)) {
++                NSLog(@"trollinstall: rejected symlink at IPA entry %lu", (unsigned long)index);
++                ok = NO;
++                break;
++            }
++            links[path] = target;
++        } else if (type == S_IFREG) {
++            ok = [fm createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES
++                               attributes:nil error:nil];
++            int fd = ok ? open(path.fileSystemRepresentation, O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,
++                               archive_entry_perm(e) & 0111 ? 0755 : 0644) : -1;
++            if (fd < 0) {
++                NSLog(@"trollinstall: could not create the file for IPA entry %lu (error %d)",
++                      (unsigned long)index, errno);
++                ok = NO;
++                break;
++            }
++            char buf[65536]; ssize_t n;
++            while ((n = archive_read_data(a, buf, sizeof(buf))) > 0) {
++                ssize_t at = 0;
++                while (at < n) { ssize_t w = write(fd, buf + at, n - at); if (w <= 0) { ok = NO; break; } at += w; }
++                if (!ok) break;
++            }
++            if (n < 0) {
++                NSLog(@"trollinstall: could not read data for IPA entry %lu (error %d)",
++                      (unsigned long)index, archive_errno(a));
++                ok = NO;
++            }
++            close(fd);
++        } else ok = NO;
++        if (!ok) NSLog(@"trollinstall: extraction stopped at IPA entry %lu (type %#o)",
++                       (unsigned long)index, type);
++    }
++    if (ok && next != 1) NSLog(@"trollinstall: reading IPA header %lu failed (archive status %d, error %d)",
++                               (unsigned long)(index + 1), next, archive_errno(a));
++    ok = ok && next == 1;
++    archive_read_free(a);
++    for (NSString *path in links) {
++        if (!ok) break;
++        ok = [fm createDirectoryAtPath:path.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:nil]
++            && symlink([links[path] fileSystemRepresentation], path.fileSystemRepresentation) == 0;
++        if (!ok) NSLog(@"trollinstall: could not materialize an IPA symlink");
++    }
++    return ok;
++}
++enum BinaryState { BinaryClear, BinaryEncrypted, BinaryInvalid };
++
++static enum BinaryState inspectSlice(NSData *data, uint64_t offset, uint64_t size)
++{
++    struct mach_header h;
++    if (offset > data.length || size > data.length - offset || size < sizeof(h)) return BinaryInvalid;
++    [data getBytes:&h range:NSMakeRange(offset, sizeof(h))];
++    if (h.magic != MH_MAGIC && h.magic != MH_MAGIC_64) return BinaryInvalid;
++    size_t headerSize = h.magic == MH_MAGIC_64 ? sizeof(struct mach_header_64) : sizeof(h);
++    if (size < headerSize || h.sizeofcmds > size - headerSize) return BinaryInvalid;
++    uint64_t at = offset + headerSize, end = at + h.sizeofcmds;
++    BOOL encrypted = NO;
++    for (uint32_t i = 0; i < h.ncmds; i++) {
++        struct load_command c;
++        if (end - at < sizeof(c)) return BinaryInvalid;
++        [data getBytes:&c range:NSMakeRange(at, sizeof(c))];
++        if (c.cmdsize < sizeof(c) || c.cmdsize > end - at) return BinaryInvalid;
++        if (c.cmd == LC_ENCRYPTION_INFO || c.cmd == LC_ENCRYPTION_INFO_64) {
++            struct encryption_info_command encryption;
++            if (c.cmdsize < (c.cmd == LC_ENCRYPTION_INFO_64 ?
++                            sizeof(struct encryption_info_command_64) : sizeof(encryption))) return BinaryInvalid;
++            [data getBytes:&encryption range:NSMakeRange(at, sizeof(encryption))];
++            encrypted |= encryption.cryptid != 0;
++        }
++        at += c.cmdsize;
++    }
++    if (at != end) return BinaryInvalid;
++    return encrypted ? BinaryEncrypted : BinaryClear;
++}
++
++static enum BinaryState inspectBinary(NSString *path, uint32_t magic)
++{
++    NSData *data = [NSData dataWithContentsOfFile:path options:NSDataReadingMappedIfSafe error:nil];
++    if (magic == MH_MAGIC || magic == MH_MAGIC_64) return inspectSlice(data, 0, data.length);
++    struct fat_header header;
++    if (data.length < sizeof(header)) return BinaryInvalid;
++    [data getBytes:&header length:sizeof(header)];
++    uint32_t count = __builtin_bswap32(header.nfat_arch);
++    size_t stride = magic == FAT_CIGAM_64 ? sizeof(struct fat_arch_64) : sizeof(struct fat_arch);
++    if (!count || count > (data.length - sizeof(header)) / stride) return BinaryInvalid;
++    size_t tableEnd = sizeof(header) + count * stride;
++    BOOL encrypted = NO;
++    for (uint32_t i = 0; i < count; i++) {
++        NSUInteger at = sizeof(header) + i * stride;
++        uint64_t offset, size;
++        if (magic == FAT_CIGAM_64) {
++            struct fat_arch_64 arch;
++            [data getBytes:&arch range:NSMakeRange(at, sizeof(arch))];
++            offset = __builtin_bswap64(arch.offset);
++            size = __builtin_bswap64(arch.size);
++        } else {
++            struct fat_arch arch;
++            [data getBytes:&arch range:NSMakeRange(at, sizeof(arch))];
++            offset = __builtin_bswap32(arch.offset);
++            size = __builtin_bswap32(arch.size);
++        }
++        if (offset < tableEnd) return BinaryInvalid;
++        enum BinaryState state = inspectSlice(data, offset, size);
++        if (state == BinaryInvalid) return state;
++        encrypted |= state == BinaryEncrypted;
++    }
++    return encrypted ? BinaryEncrypted : BinaryClear;
++}
++
++static NSString *resolveDylibPath(NSString *oldPath, NSString *app, NSString *binDir)
++{
++    NSString *ellekit = @"/var/jb/usr/lib/libellekit.dylib";
++    BOOL haveEllekit = access(ellekit.fileSystemRepresentation, F_OK) == 0;
++    if (haveEllekit &&
++        ([oldPath isEqualToString:@"/Library/Frameworks/CydiaSubstrate.framework/CydiaSubstrate"] ||
++         [oldPath isEqualToString:@"/usr/lib/libsubstrate.dylib"] ||
++         [oldPath isEqualToString:@"/usr/lib/libhooker.dylib"] ||
++         [oldPath isEqualToString:@"/usr/lib/libellekit.dylib"] ||
++         [oldPath isEqualToString:@"/usr/lib/libblackjack.dylib"])) {
++        return ellekit;
++    }
++    if ([oldPath hasPrefix:@"/Library/Frameworks/"] ||
++        [oldPath hasPrefix:@"/usr/lib/TweakInject/"] ||
++        [oldPath hasPrefix:@"/Library/MobileSubstrate/DynamicLibraries/"]) {
++        NSString *rootless = [@"/var/jb" stringByAppendingString:oldPath];
++        if (access(rootless.fileSystemRepresentation, F_OK) == 0) return rootless;
++    }
++    if (haveEllekit &&
++        ([oldPath hasPrefix:@"@rpath/"] || [oldPath hasPrefix:@"@executable_path/"] || [oldPath hasPrefix:@"@loader_path/"])) {
++        NSRange slash = [oldPath rangeOfString:@"/"];
++        NSString *sub = slash.location != NSNotFound ? [oldPath substringFromIndex:slash.location + 1] : @"";
++        BOOL isSubstrate = [sub hasSuffix:@"CydiaSubstrate.framework/CydiaSubstrate"] ||
++                           [sub isEqualToString:@"libsubstrate.dylib"] || [sub hasSuffix:@"/libsubstrate.dylib"] ||
++                           [sub isEqualToString:@"libhooker.dylib"] || [sub hasSuffix:@"/libhooker.dylib"] ||
++                           [sub isEqualToString:@"libellekit.dylib"] || [sub hasSuffix:@"/libellekit.dylib"] ||
++                           [sub isEqualToString:@"libblackjack.dylib"] || [sub hasSuffix:@"/libblackjack.dylib"];
++        if (isSubstrate) {
++            BOOL found = NO;
++            if ([oldPath hasPrefix:@"@rpath/"]) {
++                found = [fm fileExistsAtPath:[[app stringByAppendingPathComponent:@"Frameworks"] stringByAppendingPathComponent:sub]] ||
++                        [fm fileExistsAtPath:[app stringByAppendingPathComponent:sub]] ||
++                        [fm fileExistsAtPath:[binDir stringByAppendingPathComponent:sub]];
++            } else if ([oldPath hasPrefix:@"@executable_path/"]) {
++                found = [fm fileExistsAtPath:[app stringByAppendingPathComponent:sub]];
++            } else {
++                found = [fm fileExistsAtPath:[binDir stringByAppendingPathComponent:sub]];
++            }
++            if (!found) return ellekit;
++        }
++    }
++    return nil;
++}
++
++static BOOL isZeroRange(const uint8_t *buf, uint64_t start, uint64_t len)
++{
++    for (uint64_t i = 0; i < len; i++) {
++        if (buf[start + i] != 0) return NO;
++    }
++    return YES;
++}
++
++static BOOL patchSlice(NSMutableData *data, uint64_t offset, uint64_t size,
++                       NSString *app, NSString *binDir, BOOL needFrameworksRpath)
++{
++    uint8_t *base = (uint8_t *)data.mutableBytes + offset;
++    struct mach_header h;
++    if (offset > data.length || size > data.length - offset || size < sizeof(h)) return NO;
++    memcpy(&h, base, sizeof(h));
++    BOOL is64 = (h.magic == MH_MAGIC_64);
++    if (!is64 && h.magic != MH_MAGIC) return NO;
++    uint32_t headerSize = is64 ? sizeof(struct mach_header_64) : sizeof(struct mach_header);
++    uint32_t align = is64 ? 8 : 4;
++    if (size < headerSize || h.sizeofcmds > size - headerSize) return NO;
++
++    uint64_t minOffset = size;
++    uint32_t at = headerSize, end = headerSize + h.sizeofcmds;
++    BOOL hasFrameworksRpath = NO;
++    for (uint32_t i = 0; i < h.ncmds; i++) {
++        if (end - at < sizeof(struct load_command)) return NO;
++        struct load_command c;
++        memcpy(&c, base + at, sizeof(c));
++        if (c.cmdsize < sizeof(c) || c.cmdsize > end - at) return NO;
++        if (c.cmd == LC_SEGMENT_64 && c.cmdsize >= sizeof(struct segment_command_64)) {
++            struct segment_command_64 seg;
++            memcpy(&seg, base + at, sizeof(seg));
++            if (seg.filesize > 0 && seg.fileoff > 0 && seg.fileoff < minOffset) minOffset = seg.fileoff;
++            uint32_t secAt = at + sizeof(struct segment_command_64);
++            for (uint32_t s = 0; s < seg.nsects && secAt + sizeof(struct section_64) <= at + c.cmdsize; s++, secAt += sizeof(struct section_64)) {
++                struct section_64 sec;
++                memcpy(&sec, base + secAt, sizeof(sec));
++                uint32_t stype = sec.flags & SECTION_TYPE;
++                if (sec.size > 0 && sec.offset > 0 &&
++                    stype != S_ZEROFILL && stype != S_GB_ZEROFILL && stype != S_THREAD_LOCAL_ZEROFILL &&
++                    sec.offset < minOffset) {
++                    minOffset = sec.offset;
++                }
++            }
++        } else if (c.cmd == LC_SEGMENT && c.cmdsize >= sizeof(struct segment_command)) {
++            struct segment_command seg;
++            memcpy(&seg, base + at, sizeof(seg));
++            if (seg.filesize > 0 && seg.fileoff > 0 && seg.fileoff < minOffset) minOffset = seg.fileoff;
++            uint32_t secAt = at + sizeof(struct segment_command);
++            for (uint32_t s = 0; s < seg.nsects && secAt + sizeof(struct section) <= at + c.cmdsize; s++, secAt += sizeof(struct section)) {
++                struct section sec;
++                memcpy(&sec, base + secAt, sizeof(sec));
++                uint32_t stype = sec.flags & SECTION_TYPE;
++                if (sec.size > 0 && sec.offset > 0 &&
++                    stype != S_ZEROFILL && stype != S_GB_ZEROFILL && stype != S_THREAD_LOCAL_ZEROFILL &&
++                    sec.offset < minOffset) {
++                    minOffset = sec.offset;
++                }
++            }
++        } else if (c.cmd == LC_RPATH && c.cmdsize >= sizeof(struct rpath_command)) {
++            struct rpath_command rc;
++            memcpy(&rc, base + at, sizeof(rc));
++            if (rc.path.offset >= sizeof(rc) && rc.path.offset < c.cmdsize) {
++                const char *rp = (const char *)(base + at + rc.path.offset);
++                size_t maxlen = c.cmdsize - rc.path.offset;
++                if (strnlen(rp, maxlen) == strlen("@executable_path/Frameworks") &&
++                    strncmp(rp, "@executable_path/Frameworks", maxlen) == 0) {
++                    hasFrameworksRpath = YES;
++                }
++            }
++        }
++        at += c.cmdsize;
++    }
++    if (at != end || minOffset < headerSize) return NO;
++    uint64_t maxCmdsSize = minOffset - headerSize;
++
++    BOOL modified = NO;
++    at = headerSize;
++    for (uint32_t i = 0; i < h.ncmds; i++) {
++        struct load_command c;
++        memcpy(&c, base + at, sizeof(c));
++        if ((c.cmd == LC_LOAD_DYLIB || c.cmd == LC_LOAD_WEAK_DYLIB ||
++             c.cmd == LC_REEXPORT_DYLIB || c.cmd == LC_LAZY_LOAD_DYLIB) &&
++            c.cmdsize >= sizeof(struct dylib_command)) {
++            struct dylib_command dc;
++            memcpy(&dc, base + at, sizeof(dc));
++            if (dc.dylib.name.offset >= sizeof(dc) && dc.dylib.name.offset < c.cmdsize) {
++                const char *raw = (const char *)(base + at + dc.dylib.name.offset);
++                size_t maxLen = c.cmdsize - dc.dylib.name.offset;
++                size_t curLen = strnlen(raw, maxLen);
++                NSString *oldPath = [[NSString alloc] initWithBytes:raw length:curLen encoding:NSUTF8StringEncoding];
++                NSString *newPath = oldPath ? resolveDylibPath(oldPath, app, binDir) : nil;
++                if (newPath) {
++                    const char *rep = newPath.UTF8String;
++                    size_t repLen = strlen(rep) + 1;
++                    uint32_t needed = (uint32_t)((dc.dylib.name.offset + repLen + align - 1) & ~(align - 1));
++                    if (needed <= c.cmdsize) {
++                        memset(base + at + dc.dylib.name.offset, 0, c.cmdsize - dc.dylib.name.offset);
++                        memcpy(base + at + dc.dylib.name.offset, rep, repLen);
++                        modified = YES;
++                    } else {
++                        uint32_t delta = needed - c.cmdsize;
++                        if (h.sizeofcmds + delta <= maxCmdsSize &&
++                            isZeroRange(base, headerSize + h.sizeofcmds, delta)) {
++                            uint32_t tailStart = at + c.cmdsize;
++                            uint32_t tailLen = (headerSize + h.sizeofcmds) - tailStart;
++                            memmove(base + tailStart + delta, base + tailStart, tailLen);
++                            c.cmdsize = needed;
++                            dc.cmdsize = needed;
++                            memcpy(base + at, &dc, sizeof(dc));
++                            memset(base + at + dc.dylib.name.offset, 0, needed - dc.dylib.name.offset);
++                            memcpy(base + at + dc.dylib.name.offset, rep, repLen);
++                            h.sizeofcmds += delta;
++                            modified = YES;
++                        }
++                    }
++                }
++            }
++        }
++        at += c.cmdsize;
++    }
++
++    if (needFrameworksRpath && !hasFrameworksRpath) {
++        static const char rpathStr[] = "@executable_path/Frameworks";
++        uint32_t cmdSize = (uint32_t)((sizeof(struct rpath_command) + sizeof(rpathStr) + align - 1) & ~(align - 1));
++        if (h.sizeofcmds + cmdSize <= maxCmdsSize &&
++            isZeroRange(base, headerSize + h.sizeofcmds, cmdSize)) {
++            struct rpath_command rc = {
++                .cmd = LC_RPATH,
++                .cmdsize = cmdSize,
++                .path = { .offset = sizeof(struct rpath_command) },
++            };
++            uint32_t pos = headerSize + h.sizeofcmds;
++            memset(base + pos, 0, cmdSize);
++            memcpy(base + pos, &rc, sizeof(rc));
++            memcpy(base + pos + sizeof(rc), rpathStr, sizeof(rpathStr));
++            h.ncmds += 1;
++            h.sizeofcmds += cmdSize;
++            modified = YES;
++        }
++    }
++
++    if (modified) memcpy(base, &h, sizeof(h));
++    return modified;
++}
++
++static BOOL patchBinary(NSString *path, uint32_t magic, NSString *app, BOOL mainExecutable)
++{
++    NSMutableData *data = [NSMutableData dataWithContentsOfFile:path];
++    if (!data) return NO;
++    NSString *binDir = path.stringByDeletingLastPathComponent;
++    BOOL needFrameworksRpath = mainExecutable &&
++        [fm fileExistsAtPath:[app stringByAppendingPathComponent:@"Frameworks"]];
++    BOOL modified = NO;
++    if (magic == MH_MAGIC || magic == MH_MAGIC_64) {
++        modified = patchSlice(data, 0, data.length, app, binDir, needFrameworksRpath);
++    } else {
++        struct fat_header header;
++        if (data.length < sizeof(header)) return NO;
++        [data getBytes:&header length:sizeof(header)];
++        uint32_t count = __builtin_bswap32(header.nfat_arch);
++        size_t stride = magic == FAT_CIGAM_64 ? sizeof(struct fat_arch_64) : sizeof(struct fat_arch);
++        if (!count || count > (data.length - sizeof(header)) / stride) return NO;
++        for (uint32_t i = 0; i < count; i++) {
++            NSUInteger at = sizeof(header) + i * stride;
++            uint64_t offset, size;
++            if (magic == FAT_CIGAM_64) {
++                struct fat_arch_64 arch;
++                [data getBytes:&arch range:NSMakeRange(at, sizeof(arch))];
++                offset = __builtin_bswap64(arch.offset);
++                size = __builtin_bswap64(arch.size);
++            } else {
++                struct fat_arch arch;
++                [data getBytes:&arch range:NSMakeRange(at, sizeof(arch))];
++                offset = __builtin_bswap32(arch.offset);
++                size = __builtin_bswap32(arch.size);
++            }
++            if (patchSlice(data, offset, size, app, binDir, needFrameworksRpath)) modified = YES;
++        }
++    }
++    if (modified && ![data writeToFile:path atomically:YES]) return NO;
++    return modified;
++}
++
++/* The identity and keychain group securityd asks for, for an app or extension that came unsigned; nil: it has its own. */
++static NSString *defaultEntitlements(NSString *path, NSString *app)
++{
++    NSString *bundle = path.stringByDeletingLastPathComponent, *kind = bundle.pathExtension;
++    if (![kind isEqual:@"app"] && ![kind isEqual:@"appex"]) return nil;
++    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[bundle stringByAppendingPathComponent:@"Info.plist"]];
++    NSString *bid = info[@"CFBundleIdentifier"];
++    NSString *appBid = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]][@"CFBundleIdentifier"];
++    if (![path.lastPathComponent isEqual:info[@"CFBundleExecutable"]] || ![bid isKindOfClass:NSString.class] ||
++        !bid.length || ![appBid isKindOfClass:NSString.class] || !appBid.length) return nil;
++    NSString *plist = [app.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent
++                       stringByAppendingPathComponent:@"entitlements.plist"];
++    NSMutableDictionary *all = [NSMutableDictionary dictionary];
++    if (run(@[@"/var/jb/usr/bin/ldid", @"-e", path], plist, 60) == 0) {
++        NSData *had = [NSData dataWithContentsOfFile:plist];
++        if (had.length) {
++            NSDictionary *own = [NSPropertyListSerialization propertyListWithData:had options:0 format:NULL error:nil];
++            if (![own isKindOfClass:NSDictionary.class]) return nil;
++            [all addEntriesFromDictionary:own];
++        }
++    }
++    if (all[@"application-identifier"] || all[@"keychain-access-groups"]) return nil;
++    all[@"application-identifier"] = [@"TROLLTROLL." stringByAppendingString:bid];
++    if (!all[@"com.apple.developer.team-identifier"]) all[@"com.apple.developer.team-identifier"] = @"TROLLTROLL";
++    all[@"keychain-access-groups"] = @[[@"TROLLTROLL." stringByAppendingString:appBid]];
++    return [all writeToFile:plist atomically:YES] ? plist : nil;
++}
++
++static int signApp(NSString *app, NSString *exe)
++{
++    NSString *ldid = @"/var/jb/usr/bin/ldid";
++    if (access(ldid.fileSystemRepresentation, X_OK)) {
++        say("trollinstall: ldid unavailable (errno %d)\n", errno);
++        return 173;
++    }
++    BOOL hasEncryptedCode = NO;
++    unsigned signedCount = 0, patchedCount = 0, entitledCount = 0;
++    for (NSString *rel in [fm enumeratorAtPath:app]) {
++        @autoreleasepool {
++            NSString *path = [app stringByAppendingPathComponent:rel];
++            struct stat st;
++            if (lstat(path.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode)) continue;
++            int fd = open(path.fileSystemRepresentation, O_RDONLY);
++            if (fd < 0) {
++                say("trollinstall: opening %s failed (errno %d)\n", rel.UTF8String, errno);
++                return 1;
++            }
++            uint32_t magic = 0;
++            ssize_t n;
++            do { n = read(fd, &magic, sizeof(magic)); } while (n < 0 && errno == EINTR);
++            int readError = errno;
++            close(fd);
++            if (n < 0) {
++                say("trollinstall: reading %s failed (errno %d)\n", rel.UTF8String, readError);
++                return 1;
++            }
++            BOOL mainExecutable = [rel isEqualToString:exe];
++            if (n != (ssize_t)sizeof(magic) ||
++                (magic != MH_MAGIC_64 && magic != MH_MAGIC && magic != FAT_CIGAM && magic != FAT_CIGAM_64)) {
++                if (!mainExecutable) continue;
++                say("trollinstall: unsupported main executable %s\n", rel.UTF8String);
++                return 1;
++            }
++            enum BinaryState state = inspectBinary(path, magic);
++            if (state == BinaryInvalid) {
++                say("trollinstall: malformed or unsupported Mach-O %s\n", rel.UTF8String);
++                return 1;
++            }
++            if (state == BinaryEncrypted) {
++                say("trollinstall: encrypted %s executable %s\n",
++                    mainExecutable ? "main" : "embedded", rel.UTF8String);
++                if (mainExecutable) return 180;
++                hasEncryptedCode = YES;
++                continue;
++            }
++            if (patchBinary(path, magic, app, mainExecutable)) patchedCount++;
++            NSString *entitlements = defaultEntitlements(path, app);
++            int signedStatus = 1;
++            if (entitlements) {
++                signedStatus = run(@[ldid, @"-Cadhoc", [@"-S" stringByAppendingString:entitlements], path], nil, 60);
++                if (!signedStatus) entitledCount++;
++            }
++            if (signedStatus)
++                signedStatus = run(@[ldid, @"-Cadhoc", @"-S", @"-M", path], nil, 60);
++            if (signedStatus)
++                signedStatus = run(@[ldid, @"-Cadhoc", @"-S", path], nil, 60);
++            if (signedStatus) {
++                say("trollinstall: ldid signing failed for %s (exit %d)\n", rel.UTF8String, signedStatus);
++                return 175;
++            }
++            signedCount++;
++            if (chmod(path.fileSystemRepresentation, 0755)) {
++                say("trollinstall: chmod %s failed (errno %d)\n", rel.UTF8String, errno);
++                return 1;
++            }
++        }
++    }
++    say("trollinstall: signed %u Mach-O files (patched %u, given entitlements %u)\n", signedCount, patchedCount, entitledCount);
++    return hasEncryptedCode ? 184 : 0;
++}
++static NSArray<NSString *> *installed(void)
++{
++    NSMutableArray *apps = [NSMutableArray array];
++    for (NSString *uuid in [fm contentsOfDirectoryAtPath:bundles error:nil]) {
++        NSString *dir = [bundles stringByAppendingPathComponent:uuid];
++        if (![fm fileExistsAtPath:[dir stringByAppendingPathComponent:@"_TrollStore"]]) continue;
++        for (NSString *name in [fm contentsOfDirectoryAtPath:dir error:nil])
++            if ([name.pathExtension isEqual:@"app"]) [apps addObject:[dir stringByAppendingPathComponent:name]];
++    }
++    return apps;
++}
++static NSString *identifier(NSString *app)
++{
++    return [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]][@"CFBundleIdentifier"];
++}
++static BOOL machO(NSString *path)
++{
++    uint32_t magic = 0;
++    int fd = open(path.fileSystemRepresentation, O_RDONLY|O_CLOEXEC);
++    if (fd < 0) return NO;
++    BOOL ok = read(fd, &magic, sizeof(magic)) == sizeof(magic);
++    close(fd);
++    return ok && (magic == MH_MAGIC_64 || magic == MH_MAGIC || magic == FAT_CIGAM || magic == FAT_CIGAM_64);
++}
++static void openUp(NSString *dir, NSString *app, NSString *exe)
++{
++    chmod(dir.fileSystemRepresentation, 0755);
++    chmod(app.fileSystemRepresentation, 0755);
++    NSDirectoryEnumerator *walk = [fm enumeratorAtPath:app];
++    for (NSString *rel in walk) {
++        NSString *path = [app stringByAppendingPathComponent:rel];
++        struct stat st;
++        if (lstat(path.fileSystemRepresentation, &st)) continue;
++        if (S_ISDIR(st.st_mode)) chmod(path.fileSystemRepresentation, 0755);
++        else if (S_ISREG(st.st_mode)) chmod(path.fileSystemRepresentation, (st.st_mode & 0111) || machO(path) ? 0755 : 0644);
++    }
++    NSString *path = [app stringByAppendingPathComponent:exe];
++    struct stat after;
++    int changed = chmod(path.fileSystemRepresentation, 0755);
++    int error = changed ? errno : 0;
++    if (stat(path.fileSystemRepresentation, &after)) after.st_mode = 0;
++    say("trollinstall: %s: chmod 0755 %s (errno %d), now %o owned by %u:%u, uid %u euid %u\n", exe.UTF8String,
++        changed ? "failed" : "done", error, after.st_mode & 07777, after.st_uid, after.st_gid, getuid(), geteuid());
++    for (NSString *at = path; at.length > 1; at = at.stringByDeletingLastPathComponent) {
++        struct stat st;
++        if (stat(at.fileSystemRepresentation, &st)) { say("trollinstall: %s: errno %d\n", at.fileSystemRepresentation, errno); continue; }
++        if ((st.st_mode & 05) != 05) say("trollinstall: %s is %o owned by %u:%u\n", at.fileSystemRepresentation, st.st_mode & 07777, st.st_uid, st.st_gid);
++    }
++}
++static int install(NSString *ipa)
++{
++    char temp[] = "/var/containers/Bundle/trollinstall.XXXXXX";
++    [fm createDirectoryAtPath:@"/var/containers/Bundle" withIntermediateDirectories:YES attributes:nil error:nil];
++    if (!mkdtemp(temp)) {
++        say("trollinstall: mkdtemp %s failed (errno %d)\n", temp, errno);
++        return 1;
++    }
++    NSString *stage = @(temp); int result = 1;
++    @try {
++        if (!unpack(ipa, stage)) { NSLog(@"trollinstall: invalid or unsafe IPA"); return 1; }
++        NSString *payload = [stage stringByAppendingPathComponent:@"Payload"];
++        NSMutableArray *apps = [NSMutableArray array];
++        for (NSString *name in [fm contentsOfDirectoryAtPath:payload error:nil])
++            if ([name.pathExtension isEqual:@"app"]) [apps addObject:[payload stringByAppendingPathComponent:name]];
++        if (apps.count != 1) return 1;
++        NSString *app = apps[0], *bid = identifier(app);
++        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
++        NSString *exe = info[@"CFBundleExecutable"];
++        if (![bid isKindOfClass:NSString.class] || !bid.length || ![exe isKindOfClass:NSString.class] ||
++            !exe.length || ![exe.lastPathComponent isEqual:exe] ||
++            ![fm fileExistsAtPath:[app stringByAppendingPathComponent:exe]]) return 176;
++        for (NSString *name in [fm contentsOfDirectoryAtPath:@"/Applications" error:nil])
++            if ([identifier([@"/Applications" stringByAppendingPathComponent:name]) isEqual:bid]) return 179;
++        NSString *old = nil;
++        for (NSString *path in installed()) if ([identifier(path) isEqual:bid]) { old = path; break; }
++        struct stat appst, exest;
++        if (lstat(app.fileSystemRepresentation, &appst) || !S_ISDIR(appst.st_mode) ||
++            lstat([app stringByAppendingPathComponent:exe].fileSystemRepresentation, &exest) || !S_ISREG(exest.st_mode)) return 176;
++        id proxy = [NSClassFromString(@"LSApplicationProxy") applicationProxyForIdentifier:bid];
++        if (!old && [[proxy bundleURL] path]) return 171;
++        int signing = signApp(app, exe);
++        if (signing && signing != 184) return signing;
++        BOOL existed = NO; NSError *error = nil;
++        id container = [NSClassFromString(@"MCMAppContainer") containerWithIdentifier:bid createIfNecessary:YES
++                                                                          existed:&existed error:&error];
++        NSString *dir = old ? old.stringByDeletingLastPathComponent : [[container url] path];
++        if ([dir hasPrefix:@"/private/var/"]) dir = [dir substringFromIndex:8];
++        if (!dir || !inside(dir, bundles)) { NSLog(@"trollinstall: container: %@", error); return 171; }
++        if (!old) for (NSString *name in [fm contentsOfDirectoryAtPath:dir error:nil])
++            if ([name.pathExtension isEqual:@"app"]) return 171;
++        if (chmod(app.fileSystemRepresentation, 0755)) return 178;
++        NSString *dest = [dir stringByAppendingPathComponent:app.lastPathComponent];
++        NSString *backup = [stage stringByAppendingPathComponent:@"previous.app"];
++        if (old && ![fm moveItemAtPath:old toPath:backup error:&error]) return 178;
++        if (![fm moveItemAtPath:app toPath:dest error:&error]) {
++            if (old) [fm moveItemAtPath:backup toPath:old error:nil];
++            return 178;
++        }
++        openUp(dir, dest, exe);
++        NSString *marker = [dir stringByAppendingPathComponent:@"_TrollStore"];
++        int markfd = open(marker.fileSystemRepresentation, O_WRONLY|O_CREAT|O_NOFOLLOW|O_CLOEXEC, 0644);
++        BOOL marked = markfd >= 0;
++        if (marked) close(markfd);
++        else say("trollinstall: could not write %s (errno %d)\n", marker.fileSystemRepresentation, errno);
++        if (!marked || cache(dest, NO)) {
++            if (marked) cache(dest, YES);
++            [fm removeItemAtPath:dest error:nil];
++            if (old) { [fm moveItemAtPath:backup toPath:old error:nil]; cache(old, NO); }
++            say("trollinstall: %s not installed (181), %s\n", bid.UTF8String, old ? "previous version restored" : "no previous version");
++            return 181;
++        }
++        {
++            NSString *main = [dest stringByAppendingPathComponent:exe];
++            struct stat st;
++            if (stat(main.fileSystemRepresentation, &st) == 0 && (st.st_mode & 0111) != 0111) {
++                say("trollinstall: %s is %o after registration, set again\n", exe.UTF8String, st.st_mode & 07777);
++                openUp(dir, dest, exe);
++            }
++            int fd = open(main.fileSystemRepresentation, O_RDONLY|O_CLOEXEC);
++            if (fd >= 0) { fsync(fd); close(fd); }
++        }
++        say("trollinstall: installed %s at %s\n", bid.UTF8String, dest.fileSystemRepresentation);
++        result = signing;
++    } @finally { [fm removeItemAtPath:stage error:nil]; }
++    return result;
++}
++static const char *installPath(int argc, char **argv)
++{
++    if (argc < 3) return NULL;
++    int index = 2;
++    if (index < argc - 1 && strcmp(argv[index], "force") == 0) index++;
++    if (index < argc - 1 &&
++        (strcmp(argv[index], "custom") == 0 || strcmp(argv[index], "installd") == 0)) index++;
++    return index == argc - 1 && argv[index][0] != '\0' ? argv[index] : NULL;
++}
++
++static int installLdid(NSString *src, NSString *version)
++{
++    NSString *appDir = @"/Applications/TrollStore.app";
++    NSString *dst = [appDir stringByAppendingPathComponent:@"ldid"];
++    NSString *verPath = [appDir stringByAppendingPathComponent:@"ldid.version"];
++    if (access("/var/jb/usr/bin/ldid", X_OK) == 0) {
++        unlink(dst.fileSystemRepresentation);
++        symlink("/var/jb/usr/bin/ldid", dst.fileSystemRepresentation);
++    } else if (src.length && [fm fileExistsAtPath:src]) {
++        unlink(dst.fileSystemRepresentation);
++        if ([fm copyItemAtPath:src toPath:dst error:nil])
++            chmod(dst.fileSystemRepresentation, 0755);
++    }
++    if (version.length) {
++        if ([version writeToFile:verPath atomically:YES encoding:NSUTF8StringEncoding error:nil])
++            chmod(verPath.fileSystemRepresentation, 0644);
++    }
++    if (src.length && ![src isEqualToString:@"/var/jb/usr/bin/ldid"] && ![src isEqualToString:dst])
++        unlink(src.fileSystemRepresentation);
++    say("trollinstall: install-ldid handled\n");
++    return 0;
++}
++
++int main(int argc, char **argv)
++{
++    @autoreleasepool {
++        if (setgid(0) || setuid(0) || getuid()) return 1;
++        umask(022); fm = NSFileManager.defaultManager;
++        if (argc < 2) return 1;
++        NSString *cmd = @(argv[1]), *arg = argc > 2 ? @(argv[2]) : nil;
++        if ([cmd isEqual:@"check-dev-mode"] || [cmd isEqual:@"arm-dev-mode"]) return 0;
++        if ([cmd isEqual:@"install-ldid"])
++            return installLdid(arg, argc > 3 ? @(argv[3]) : nil);
++        dlopen("/System/Library/PrivateFrameworks/MobileContainerManager.framework/MobileContainerManager", RTLD_NOW);
++        dlopen("/System/Library/Frameworks/MobileCoreServices.framework/MobileCoreServices", RTLD_NOW);
++        int lock = open("/var/run/trollinstall.lock", O_CREAT|O_RDWR|O_NOFOLLOW|O_CLOEXEC, 0600);
++        if (lock < 0 || flock(lock, LOCK_EX)) return 1;
++        if ([cmd isEqual:@"install"]) {
++            const char *path = installPath(argc, argv);
++            if (!path) { NSLog(@"trollinstall: invalid install arguments"); return 1; }
++            return install(@(path));
++        }
++        if ([cmd isEqual:@"refresh"] || [cmd isEqual:@"refresh-all"]) {
++            int ret = 0; for (NSString *path in installed()) ret |= cache(path, NO); return ret;
++        }
++        if ([cmd isEqual:@"uninstall"] || [cmd isEqual:@"uninstall-path"] || [cmd isEqual:@"modify-registration"]) {
++            for (NSString *path in installed()) if ([identifier(path) isEqual:arg] || [path isEqual:arg]) {
++                if ([cmd isEqual:@"modify-registration"]) return cache(path, NO);
++                if (cache(path, YES)) return 1;
++                return [fm removeItemAtPath:path.stringByDeletingLastPathComponent error:nil] ? 0 : 1;
++            }
++        }
++        NSLog(@"trollinstall: unsupported command %@ (persistence helper and self-updates are image-managed)", cmd);
++        return 1;
++    }
++}
+diff --git a/components/tweaks/trollstore-persona.c b/components/tweaks/trollstore-persona.c
+new file mode 100644
+index 0000000..0065a50
+--- /dev/null
++++ b/components/tweaks/trollstore-persona.c
+@@ -0,0 +1,16 @@
++/* TrollStore's spawnRoot requests persona 99, which is not guaranteed to exist here.
++ * The immutable embedded helper is set-ID root instead. These interposers only load
++ * into TrollStore, leaving the system's real persona calls untouched. */
++#include <spawn.h>
++#include <sys/types.h>
++#include <stdint.h>
++extern int posix_spawnattr_set_persona_np(const posix_spawnattr_t *, uid_t, uint32_t);
++extern int posix_spawnattr_set_persona_uid_np(const posix_spawnattr_t *, uid_t);
++extern int posix_spawnattr_set_persona_gid_np(const posix_spawnattr_t *, gid_t);
++static int persona(const posix_spawnattr_t *a, uid_t id, uint32_t flags) { (void)a; (void)id; (void)flags; return 0; }
++static int user(const posix_spawnattr_t *a, uid_t id) { (void)a; (void)id; return 0; }
++static int group(const posix_spawnattr_t *a, gid_t id) { (void)a; (void)id; return 0; }
++#define INTERPOSE(new, old) __attribute__((used,section("__DATA,__interpose"))) static const struct { const void *replacement, *original; } pair_##new = { (const void *)new, (const void *)old }
++INTERPOSE(persona, posix_spawnattr_set_persona_np);
++INTERPOSE(user, posix_spawnattr_set_persona_uid_np);
++INTERPOSE(group, posix_spawnattr_set_persona_gid_np);
+diff --git a/components/tweaks/uicache.entitlements b/components/tweaks/uicache.entitlements
+new file mode 100644
+index 0000000..6102b4f
+--- /dev/null
++++ b/components/tweaks/uicache.entitlements
+@@ -0,0 +1,17 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0"><dict>
++<key>platform-application</key><true/>
++<key>com.apple.private.security.no-container</key><true/>
++<key>com.apple.private.security.no-sandbox</key><true/>
++<key>com.apple.private.coreservices.can-register-install-results</key><true/>
++<key>com.apple.private.coreservices.can-perform-rebuild-registration</key><true/>
++<key>com.apple.private.coreservices.can-send-install-notifications</key><true/>
++<key>com.apple.private.security.container-manager</key><true/>
++<key>com.apple.private.MobileContainerManager.allowed</key><true/>
++<key>com.apple.private.security.storage.AppBundles</key><true/>
++<key>com.apple.private.security.storage.AppDataContainers</key><true/>
++<key>com.apple.private.security.storage.MobileContainerManager</key><true/>
++<key>com.apple.private.security.storage.containers</key><true/>
++<key>com.apple.usermanagerd.persona.fetch</key><true/>
++</dict></plist>
+diff --git a/components/tweaks/uicache.m b/components/tweaks/uicache.m
+new file mode 100644
+index 0000000..3902a0a
+--- /dev/null
++++ b/components/tweaks/uicache.m
+@@ -0,0 +1,1064 @@
++#import <Foundation/Foundation.h>
++#include <dirent.h>
++#include <dlfcn.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <getopt.h>
++#include <libkern/OSByteOrder.h>
++#include <mach/mach.h>
++#include <mach/thread_status.h>
++#include <mach-o/fat.h>
++#include <mach-o/loader.h>
++#include <notify.h>
++#include <objc/message.h>
++#include <objc/runtime.h>
++#include <pthread.h>
++#include <signal.h>
++#include <stdarg.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++static void
++log_con(const char *fmt, ...)
++{
++	char buf[1024];
++	va_list ap;
++	va_start(ap, fmt);
++	vsnprintf(buf, sizeof(buf), fmt, ap);
++	va_end(ap);
++	FILE *con = fopen("/dev/console", "w");
++	if (con) {
++		fputs(buf, con);
++		fclose(con);
++	}
++}
++
++static void
++log_err(const char *fmt, ...)
++{
++	char buf[1024];
++	va_list ap;
++	va_start(ap, fmt);
++	vsnprintf(buf, sizeof(buf), fmt, ap);
++	va_end(ap);
++	fputs(buf, stderr);
++	FILE *con = fopen("/dev/console", "w");
++	if (con) {
++		fputs(buf, con);
++		fclose(con);
++	}
++}
++
++static unsigned char gForceBundleType = 0;
++static unsigned char (*gOrigBundleType)(id, SEL) = NULL;
++
++static unsigned char
++hook_bundleType(id self, SEL _cmd)
++{
++	unsigned char t = gOrigBundleType ? gOrigBundleType(self, _cmd) : 4;
++	if (gForceBundleType != 0 && t == 4) {
++		return gForceBundleType;
++	}
++	return t;
++}
++
++static void
++install_bundle_type_hook(void)
++{
++	static BOOL installed = NO;
++	if (installed) return;
++	installed = YES;
++	Class cls = NSClassFromString(@"MIBundle");
++	if (!cls) cls = NSClassFromString(@"MIExecutableBundle");
++	if (!cls) return;
++	Method m = class_getInstanceMethod(cls, sel_registerName("bundleType"));
++	if (!m) return;
++	gOrigBundleType = (unsigned char (*)(id, SEL))method_getImplementation(m);
++	method_setImplementation(m, (IMP)hook_bundleType);
++}
++
++static BOOL gForceSecuredSystemContent = NO;
++static BOOL (*gOrigIsSecuredSystemContent)(id, SEL) = NULL;
++
++static BOOL
++hook_isSecuredSystemContent(id self, SEL _cmd)
++{
++	if (gForceSecuredSystemContent) {
++		return YES;
++	}
++	return gOrigIsSecuredSystemContent ? gOrigIsSecuredSystemContent(self, _cmd) : NO;
++}
++
++static void
++install_secured_system_content_hook(void)
++{
++	static BOOL installed = NO;
++	if (installed) return;
++	installed = YES;
++	Class cls = NSClassFromString(@"FSNode");
++	if (!cls) return;
++	Method m = class_getInstanceMethod(cls, sel_registerName("isSecuredSystemContent"));
++	if (!m) return;
++	gOrigIsSecuredSystemContent = (BOOL (*)(id, SEL))method_getImplementation(m);
++	method_setImplementation(m, (IMP)hook_isSecuredSystemContent);
++}
++
++static id (*gOrigValidateSignature)(id, SEL, id, id, NSError **) = NULL;
++static CFStringRef gValidateSignatureOnlyKey = NULL;
++
++static id
++hook_validateSignature(id self, SEL _cmd, id url, id options, NSError **err)
++{
++	NSMutableDictionary *opts = [options isKindOfClass:[NSDictionary class]] ?
++	    [(NSDictionary *)options mutableCopy] : [NSMutableDictionary dictionary];
++	opts[(__bridge NSString *)gValidateSignatureOnlyKey] = @YES;
++	return gOrigValidateSignature(self, _cmd, url, opts, err);
++}
++
++static void
++install_signature_only_hook(void)
++{
++	void *mis = dlopen("/usr/lib/libmis.dylib", RTLD_NOW);
++	CFStringRef *key = mis ? (CFStringRef *)dlsym(mis, "kMISValidationOptionValidateSignatureOnly") : NULL;
++	Class cls = NSClassFromString(@"MICodeSigningVerifier");
++	Method m = cls ? class_getClassMethod(cls,
++	    sel_registerName("_validateSignatureAndCopyInfoForURL:withOptions:error:")) : NULL;
++	if (!key || !*key || !m) {
++		log_con("uicache: full code signature validation (no MICodeSigningVerifier hook)\n");
++		return;
++	}
++	gValidateSignatureOnlyKey = *key;
++	gOrigValidateSignature = (id (*)(id, SEL, id, id, NSError **))method_getImplementation(m);
++	method_setImplementation(m, (IMP)hook_validateSignature);
++}
++
++static void
++load_frameworks(void)
++{
++	dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", RTLD_NOW);
++	dlopen("/System/Library/PrivateFrameworks/InstalledContentLibrary.framework/InstalledContentLibrary", RTLD_NOW);
++	install_bundle_type_hook();
++	install_secured_system_content_hook();
++	install_signature_only_hook();
++}
++
++static id
++default_workspace(void)
++{
++	Class cls = NSClassFromString(@"LSApplicationWorkspace");
++	if (!cls) return nil;
++	return ((id (*)(Class, SEL))objc_msgSend)(cls, sel_registerName("defaultWorkspace"));
++}
++
++static id
++make_request_context(void)
++{
++	Class cls = NSClassFromString(@"LSOperationRequestContext");
++	if (!cls) return nil;
++	id ctx = [[cls alloc] init];
++	SEL setUID = sel_registerName("setTargetUserID:");
++	if ([ctx respondsToSelector:setUID]) {
++		((void (*)(id, SEL, id))objc_msgSend)(ctx, setUID, @(501));
++	}
++	return ctx;
++}
++
++static void
++log_symbol(const char *label, unsigned index, uint64_t pc)
++{
++	Dl_info info = { 0 };
++	if (!dladdr((const void *)(uintptr_t)pc, &info)) {
++		log_con("uicache: %s #%u 0x%llx\n", label, index, (unsigned long long)pc);
++	} else if (info.dli_sname) {
++		log_con("uicache: %s #%u %s+0x%llx\n", label, index, info.dli_sname,
++		    (unsigned long long)(pc - (uint64_t)(uintptr_t)info.dli_saddr));
++	} else {
++		const char *image = info.dli_fname ? (strrchr(info.dli_fname, '/') ?: info.dli_fname) : "?";
++		log_con("uicache: %s #%u %s+0x%llx\n", label, index, image,
++		    (unsigned long long)(pc - (uint64_t)(uintptr_t)info.dli_fbase));
++	}
++}
++
++static void
++log_stuck_thread(const char *label, thread_t thread)
++{
++	if (thread == MACH_PORT_NULL || thread_suspend(thread) != KERN_SUCCESS) return;
++	const uint64_t mask = 0x0000000fffffffffULL;
++	uint64_t pcs[40];
++	unsigned depth = 0;
++	arm_thread_state64_t state;
++	mach_msg_type_number_t count = ARM_THREAD_STATE64_COUNT;
++	if (thread_get_state(thread, ARM_THREAD_STATE64, (thread_state_t)&state, &count) == KERN_SUCCESS) {
++		pcs[depth++] = arm_thread_state64_get_pc(state) & mask;
++		pcs[depth++] = arm_thread_state64_get_lr(state) & mask;
++		uint64_t fp = arm_thread_state64_get_fp(state);
++		while (depth < sizeof(pcs) / sizeof(pcs[0]) && fp && !(fp & 7)) {
++			uint64_t frame[2];
++			vm_size_t got = 0;
++			if (vm_read_overwrite(mach_task_self(), (vm_address_t)fp, sizeof(frame),
++			    (vm_address_t)frame, &got) != KERN_SUCCESS || got != sizeof(frame) || !frame[1]) break;
++			pcs[depth++] = frame[1] & mask;
++			if (frame[0] <= fp) break;
++			fp = frame[0];
++		}
++	}
++	thread_resume(thread);
++	for (unsigned i = 0; i < depth; i++) log_symbol(label, i, pcs[i]);
++}
++
++static id
++run_with_timeout(int64_t timeoutSec, const char *label, NSError **outErr, id (^work)(NSError **err))
++{
++	dispatch_semaphore_t done = dispatch_semaphore_create(0);
++	__block id res = nil;
++	__block NSError *localErr = nil;
++	__block thread_t worker = MACH_PORT_NULL;
++	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
++		worker = pthread_mach_thread_np(pthread_self());
++		NSError *e = nil;
++		@try {
++			res = work(&e);
++		} @catch (NSException *ex) {
++			e = [NSError errorWithDomain:@"uicache" code:1 userInfo:@{
++				NSLocalizedDescriptionKey: ex.reason ?: ex.name ?: @"exception"
++			}];
++		}
++		localErr = e;
++		dispatch_semaphore_signal(done);
++	});
++	if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, timeoutSec * NSEC_PER_SEC)) != 0) {
++		log_con("uicache: %s timed out after %llds\n", label, (long long)timeoutSec);
++		log_stuck_thread(label, worker);
++		if (outErr) {
++			*outErr = [NSError errorWithDomain:@"uicache" code:ETIMEDOUT userInfo:@{
++				NSLocalizedDescriptionKey: [NSString stringWithFormat:@"%s timed out", label]
++			}];
++		}
++		return nil;
++	}
++	if (outErr) *outErr = localErr;
++	return res;
++}
++
++static NSSet<NSString *> *
++primary_personas(void)
++{
++	Class umCls = NSClassFromString(@"MIUserManagement");
++	if (!umCls) return nil;
++	SEL sharedSel = sel_registerName("sharedInstance");
++	if (![umCls respondsToSelector:sharedSel]) return nil;
++
++	return run_with_timeout(5, "primary_personas", NULL, ^id(NSError **err) {
++		id um = ((id (*)(Class, SEL))objc_msgSend)(umCls, sharedSel);
++		if (!um) return nil;
++
++		NSString *p = nil;
++		SEL priSel = sel_registerName("primaryPersonaUniqueStringWithError:");
++		if ([um respondsToSelector:priSel]) {
++			p = ((id (*)(id, SEL, NSError **))objc_msgSend)(um, priSel, err);
++		}
++		if (!p) {
++			if (err) *err = nil;
++			SEL sysSel = sel_registerName("systemPersonaUniqueStringWithError:");
++			if ([um respondsToSelector:sysSel]) {
++				p = ((id (*)(id, SEL, NSError **))objc_msgSend)(um, sysSel, err);
++			}
++		}
++		if (p && [p isKindOfClass:[NSString class]] && p.length > 0) {
++			return [NSSet setWithObject:p];
++		}
++		return nil;
++	});
++}
++
++static NSString *
++bundle_id_at(NSString *path)
++{
++	NSString *plistPath = [path stringByAppendingPathComponent:@"Info.plist"];
++	NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:plistPath];
++	id bid = info[@"CFBundleIdentifier"];
++	return [bid isKindOfClass:[NSString class]] ? (NSString *)bid : nil;
++}
++
++static NSString *const jb_apps_dir = @"/var/jb/Applications";
++
++static BOOL
++is_jb_app(NSString *path)
++{
++	return [path.pathExtension isEqualToString:@"app"] &&
++	    [path.stringByDeletingLastPathComponent isEqualToString:
++	    jb_apps_dir.stringByResolvingSymlinksInPath];
++}
++
++static NSString *
++main_executable_at(NSString *path)
++{
++	NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:
++	    [path stringByAppendingPathComponent:@"Info.plist"]];
++	NSString *name = info[@"CFBundleExecutable"];
++	if (![name isKindOfClass:[NSString class]] || !name.length ||
++	    [name containsString:@"/"] || [name isEqualToString:@"."] ||
++	    [name isEqualToString:@".."]) return nil;
++	return [path stringByAppendingPathComponent:name];
++}
++
++static int
++executable_mode(NSString *path)
++{
++	struct stat st;
++	if (!path || lstat(path.fileSystemRepresentation, &st) || !S_ISREG(st.st_mode)) return -1;
++	return st.st_mode & 07777;
++}
++
++static NSString *
++mode_description(int mode)
++{
++	return mode < 0 ? @"missing" : [NSString stringWithFormat:@"%04o", (unsigned)mode];
++}
++
++static BOOL
++is_thin_macho(uint32_t magic)
++{
++	return magic == MH_MAGIC || magic == MH_CIGAM ||
++	    magic == MH_MAGIC_64 || magic == MH_CIGAM_64;
++}
++
++static int
++is_macho(int fd)
++{
++	uint32_t magic;
++	ssize_t size = pread(fd, &magic, sizeof(magic), 0);
++	if (size != sizeof(magic)) return size < 0 ? -1 : 0;
++	if (is_thin_macho(magic)) return 1;
++
++	BOOL swapped = magic == FAT_CIGAM || magic == FAT_CIGAM_64;
++	BOOL wide = magic == FAT_MAGIC_64 || magic == FAT_CIGAM_64;
++	if (!swapped && magic != FAT_MAGIC && magic != FAT_MAGIC_64) return 0;
++
++	uint64_t offset;
++	if (wide) {
++		struct fat_arch_64 arch;
++		size = pread(fd, &arch, sizeof(arch), sizeof(struct fat_header));
++		if (size != sizeof(arch)) return size < 0 ? -1 : 0;
++		offset = swapped ? OSSwapInt64(arch.offset) : arch.offset;
++	} else {
++		struct fat_arch arch;
++		size = pread(fd, &arch, sizeof(arch), sizeof(struct fat_header));
++		if (size != sizeof(arch)) return size < 0 ? -1 : 0;
++		offset = swapped ? OSSwapInt32(arch.offset) : arch.offset;
++	}
++	if (offset < sizeof(struct fat_header) || offset > INT64_MAX) return 0;
++	size = pread(fd, &magic, sizeof(magic), (off_t)offset);
++	if (size != sizeof(magic)) return size < 0 ? -1 : 0;
++	return is_thin_macho(magic);
++}
++
++static BOOL
++repair_macho_mode(int parent, const char *name, NSString *path, unsigned *repaired)
++{
++	int fd = openat(parent, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
++	if (fd < 0) return NO;
++
++	struct stat st;
++	BOOL ok = fstat(fd, &st) == 0;
++	if (ok && S_ISREG(st.st_mode) && (st.st_mode & 0111) != 0111) {
++		int macho = is_macho(fd);
++		ok = macho >= 0;
++		if (macho > 0) {
++			mode_t old = st.st_mode & 07777;
++			if (st.st_nlink != 1 || (old & (S_ISUID | S_ISGID))) {
++				errno = st.st_nlink != 1 ? EMLINK : EPERM;
++				ok = NO;
++			} else {
++				ok = fchmod(fd, old | 0111) == 0 && fsync(fd) == 0 && fstat(fd, &st) == 0;
++				if (ok && (st.st_mode & 0111) != 0111) {
++					errno = EIO;
++					ok = NO;
++				}
++			}
++			if (ok) {
++				++*repaired;
++				log_con("uicache: restored execute bits %04o -> %04o for %s\n",
++				    old, st.st_mode & 07777, path.fileSystemRepresentation);
++			}
++		}
++	}
++	int saved = errno;
++	close(fd);
++	errno = saved;
++	return ok;
++}
++
++static BOOL
++repair_macho_tree(int parent, const char *name, NSString *path, unsigned *repaired)
++{
++	int fd = openat(parent, name, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
++	DIR *dir = fd < 0 ? NULL : fdopendir(fd);
++	if (!dir) {
++		int saved = errno;
++		if (fd >= 0) close(fd);
++		log_err("uicache: cannot scan %s (%s)\n", path.fileSystemRepresentation, strerror(saved));
++		return NO;
++	}
++
++	BOOL ok = YES;
++	for (;;) {
++		errno = 0;
++		struct dirent *entry = readdir(dir);
++		if (!entry) {
++			if (errno) {
++				log_err("uicache: cannot read %s (%s)\n", path.fileSystemRepresentation, strerror(errno));
++				ok = NO;
++			}
++			break;
++		}
++		const char *child = entry->d_name;
++		if (!strcmp(child, ".") || !strcmp(child, "..")) continue;
++
++		struct stat st;
++		int status = fstatat(fd, child, &st, AT_SYMLINK_NOFOLLOW);
++		int saved = errno;
++		if (status == 0 && !S_ISDIR(st.st_mode) &&
++		    (!S_ISREG(st.st_mode) || (st.st_mode & 0111) == 0111)) continue;
++		NSString *component = [[NSFileManager defaultManager]
++		    stringWithFileSystemRepresentation:child length:entry->d_namlen];
++		NSString *childPath = [path stringByAppendingPathComponent:component];
++		if (status == 0 && S_ISDIR(st.st_mode)) {
++			if (!repair_macho_tree(fd, child, childPath, repaired)) ok = NO;
++		} else if (status != 0 || !repair_macho_mode(fd, child, childPath, repaired)) {
++			log_err("uicache: cannot verify execute bits for %s (%s)\n",
++			    childPath.fileSystemRepresentation, strerror(status != 0 ? saved : errno));
++			ok = NO;
++		}
++	}
++	closedir(dir);
++	return ok;
++}
++
++static BOOL
++is_containerized_path(NSString *path)
++{
++	NSString *resolved = [path stringByStandardizingPath];
++	return [resolved hasPrefix:@"/private/var/containers/Bundle/Application/"] ||
++	    [resolved hasPrefix:@"/var/containers/Bundle/Application/"];
++}
++
++static NSArray *
++normalize_records(id raw, NSString *bid)
++{
++	NSMutableArray *all = [NSMutableArray array];
++	if ([raw isKindOfClass:[NSArray class]]) {
++		[all addObjectsFromArray:(NSArray *)raw];
++	} else if ([raw isKindOfClass:[NSSet class]]) {
++		[all addObjectsFromArray:[(NSSet *)raw allObjects]];
++	} else if ([raw isKindOfClass:[NSDictionary class]]) {
++		[all addObjectsFromArray:[(NSDictionary *)raw allValues]];
++	} else if (raw != nil) {
++		[all addObject:raw];
++	}
++	if (all.count <= 1) return all;
++
++	NSUInteger appIdx = NSNotFound;
++	SEL bidSel = sel_registerName("bundleIdentifier");
++	for (NSUInteger i = 0; i < all.count; i++) {
++		id rec = all[i];
++		if (bid && [rec respondsToSelector:bidSel]) {
++			NSString *rbid = ((id (*)(id, SEL))objc_msgSend)(rec, bidSel);
++			if ([rbid isEqualToString:bid]) {
++				appIdx = i;
++				break;
++			}
++		}
++	}
++	if (appIdx != NSNotFound && appIdx != 0) {
++		id mainRec = all[appIdx];
++		[all removeObjectAtIndex:appIdx];
++		[all insertObject:mainRec atIndex:0];
++	}
++	return all;
++}
++
++static NSArray *
++gather_records(NSString *path, BOOL containerized, NSSet<NSString *> *personas, NSError **outErr)
++{
++	Class gathererCls = NSClassFromString(@"MILaunchServicesDatabaseGatherer");
++	if (!gathererCls) {
++		log_err("uicache: MILaunchServicesDatabaseGatherer class not found\n");
++		return nil;
++	}
++	SEL fetchSel = sel_registerName("fetchInfoForBundle:forPersonas:inContainer:withError:");
++	SEL entrySel = sel_registerName("entryForBundle:inContainer:forPersonas:withError:");
++	BOOL hasFetch = [gathererCls respondsToSelector:fetchSel];
++	BOOL hasEntry = [gathererCls respondsToSelector:entrySel];
++	if (!hasFetch && !hasEntry) {
++		log_err("uicache: MILaunchServicesDatabaseGatherer missing gather selectors\n");
++		return nil;
++	}
++
++	NSString *bid = bundle_id_at(path);
++	id bundle = nil;
++	id container = nil;
++	NSError *err = nil;
++
++	if (containerized) {
++		Class ctrCls = NSClassFromString(@"MIBundleContainer");
++		SEL ctrSel = sel_registerName("appBundleContainerForIdentifier:inDomain:withError:");
++		if (bid && ctrCls && [ctrCls respondsToSelector:ctrSel]) {
++			log_con("uicache: step container %s\n", bid.UTF8String);
++			container = run_with_timeout(5, "container lookup", &err, ^id(NSError **e) {
++				return ((id (*)(Class, SEL, id, NSUInteger, NSError **))objc_msgSend)(
++				    ctrCls, ctrSel, bid, 2, e);
++			});
++			if (container) {
++				bundle = ((id (*)(id, SEL))objc_msgSend)(container, sel_registerName("bundle"));
++			}
++		}
++	}
++	if (!bundle) {
++		Class bndCls = NSClassFromString(@"MIExecutableBundle");
++		if (!bndCls) {
++			log_err("uicache: MIExecutableBundle class not found\n");
++			return nil;
++		}
++		NSURL *url = [NSURL fileURLWithPath:path isDirectory:YES];
++		err = nil;
++		typedef id (*alloc_fn)(Class, SEL) __attribute__((ns_returns_retained));
++		typedef id (*init_url_fn)(__attribute__((ns_consumed)) id, SEL, id, NSError * __autoreleasing *) __attribute__((ns_returns_retained));
++		id rawAlloc = ((alloc_fn)objc_msgSend)(bndCls, sel_registerName("alloc"));
++		bundle = ((init_url_fn)objc_msgSend)(rawAlloc, sel_registerName("initWithBundleURL:error:"), url, &err);
++	}
++	if (!bundle) {
++		if (outErr) *outErr = err;
++		return nil;
++	}
++	id raw = nil;
++	if (containerized) {
++		if (hasFetch) {
++			log_con("uicache: step gather-full %s\n", bid ? bid.UTF8String : path.UTF8String);
++			err = nil;
++			raw = run_with_timeout(10, "fetchInfoForBundle", &err, ^id(NSError **e) {
++				return ((id (*)(Class, SEL, id, id, id, NSError **))objc_msgSend)(
++				    gathererCls, fetchSel, bundle, personas, container, e);
++			});
++		}
++		BOOL fetchTimedOut = err && [err.domain isEqualToString:@"uicache"] && err.code == ETIMEDOUT;
++		if (!raw && hasEntry && !fetchTimedOut) {
++			log_con("uicache: step gather-app %s (%s)\n",
++			    bid ? bid.UTF8String : path.UTF8String,
++			    err ? err.localizedDescription.UTF8String : "fallback");
++			NSError *err2 = nil;
++			raw = run_with_timeout(10, "entryForBundle", &err2, ^id(NSError **e) {
++				return ((id (*)(Class, SEL, id, id, id, NSError **))objc_msgSend)(
++				    gathererCls, entrySel, bundle, container, personas, e);
++			});
++			if (raw) err = nil;
++			else if (err2) err = err2;
++		}
++	} else {
++		static const unsigned char types[3] = { 3, 8, 2 };
++		for (int ti = 0; ti < 3 && !raw; ti++) {
++			err = nil;
++			unsigned char forceType = types[ti];
++			if (hasFetch) {
++				raw = run_with_timeout(10, "fetchInfoForBundle", &err, ^id(NSError **e) {
++					gForceBundleType = forceType;
++					id r = ((id (*)(Class, SEL, id, id, id, NSError **))objc_msgSend)(
++					    gathererCls, fetchSel, bundle, personas, container, e);
++					gForceBundleType = 0;
++					return r;
++				});
++			}
++			if (!raw && err && [err.domain isEqualToString:@"uicache"] && err.code == ETIMEDOUT) {
++				break;
++			}
++			if (!raw && !hasFetch) {
++				log_con("uicache: step gather-app %s (entry)\n", bid ? bid.UTF8String : path.UTF8String);
++				NSError *err2 = nil;
++				raw = run_with_timeout(10, "entryForBundle", &err2, ^id(NSError **e) {
++					gForceBundleType = forceType;
++					id r = ((id (*)(Class, SEL, id, id, id, NSError **))objc_msgSend)(
++					    gathererCls, entrySel, bundle, container, personas, e);
++					gForceBundleType = 0;
++					return r;
++				});
++				if (raw) err = nil;
++				else if (err2) err = err2;
++			}
++		}
++	}
++	if (!raw && outErr) *outErr = err;
++	if (!raw) return nil;
++	return normalize_records(raw, bid);
++}
++
++static BOOL
++fulfill_registration(id promise, NSError **err)
++{
++	SEL fulfill = sel_registerName("fulfillReturningError:");
++	if (![promise respondsToSelector:fulfill]) return NO;
++	dispatch_semaphore_t done = dispatch_semaphore_create(0);
++	__block id res = nil;
++	__block NSError *localErr = nil;
++	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
++		NSError *e = nil;
++		@try {
++			res = ((id (*)(id, SEL, NSError **))objc_msgSend)(promise, fulfill, &e);
++		} @catch (NSException *ex) {
++			e = [NSError errorWithDomain:@"uicache" code:1 userInfo:@{
++				NSLocalizedDescriptionKey: ex.reason ?: ex.name ?: @"exception"
++			}];
++		}
++		localErr = e;
++		dispatch_semaphore_signal(done);
++	});
++	if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 15LL * NSEC_PER_SEC)) != 0) {
++		if (err) {
++			*err = [NSError errorWithDomain:@"uicache" code:ETIMEDOUT userInfo:@{
++				NSLocalizedDescriptionKey: @"lsd registration timed out"
++			}];
++		}
++		return NO;
++	}
++	if (err) *err = localErr;
++	return res != nil;
++}
++
++static NSNumber *
++app_state_flag(id proxy, SEL selector)
++{
++	if ([proxy respondsToSelector:selector]) {
++		return @(((BOOL (*)(id, SEL))objc_msgSend)(proxy, selector));
++	}
++	SEL appState = sel_registerName("appState");
++	id state = [proxy respondsToSelector:appState] ? ((id (*)(id, SEL))objc_msgSend)(proxy, appState) : nil;
++	return [state respondsToSelector:selector] ? @(((BOOL (*)(id, SEL))objc_msgSend)(state, selector)) : nil;
++}
++
++static void
++log_icon_record(id proxy, NSString *bid)
++{
++	SEL recordSel = sel_registerName("correspondingApplicationRecord");
++	id record = [proxy respondsToSelector:recordSel] ?
++	    ((id (*)(id, SEL))objc_msgSend)(proxy, recordSel) : nil;
++	if (!record) {
++		log_con("uicache: LSApplicationRecord %s unavailable\n", bid.UTF8String);
++		return;
++	}
++
++	log_con("uicache: LSApplicationRecord %s bundle=%s\n", bid.UTF8String,
++	    [[proxy valueForKey:@"bundleURL"] description].UTF8String ?: "unknown");
++	for (NSString *key in @[@"applicationState", @"compatibilityState", @"isLaunchProhibited",
++	    @"isLaunchDisabled", @"deviceFamilies", @"requiredDeviceCapabilities", @"minimumSystemVersion",
++	    @"appTags", @"iconDictionary"]) {
++		id value = [record respondsToSelector:NSSelectorFromString(key)] ? [record valueForKey:key] : nil;
++		NSString *description = [[value description] stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
++		log_con("uicache: LSApplicationRecord %s %s=%s\n", bid.UTF8String,
++		    key.UTF8String, description.UTF8String ?: "unknown");
++	}
++}
++
++static id
++registered_app_proxy(NSString *bid, NSString *path, BOOL logState)
++{
++	Class proxyClass = NSClassFromString(@"LSApplicationProxy");
++	SEL lookup = sel_registerName("applicationProxyForIdentifier:placeholder:");
++	if (![proxyClass respondsToSelector:lookup]) return nil;
++	id proxy = ((id (*)(Class, SEL, id, BOOL))objc_msgSend)(proxyClass, lookup, bid, NO);
++	if (!proxy) proxy = ((id (*)(Class, SEL, id, BOOL))objc_msgSend)(proxyClass, lookup, bid, YES);
++	NSURL *url = ((id (*)(id, SEL))objc_msgSend)(proxy, sel_registerName("bundleURL"));
++	NSString *executable = ((id (*)(id, SEL))objc_msgSend)(proxy, sel_registerName("canonicalExecutablePath"));
++	NSNumber *installed = app_state_flag(proxy, sel_registerName("isInstalled"));
++	NSNumber *placeholder = app_state_flag(proxy, sel_registerName("isPlaceholder"));
++	if (logState) {
++		SEL tagsSel = sel_registerName("appTags");
++		id tags = [proxy respondsToSelector:tagsSel] ?
++		    ((id (*)(id, SEL))objc_msgSend)(proxy, tagsSel) : nil;
++		NSString *tagText = [[tags description] stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
++		log_con("uicache: LaunchServices %s installed=%s placeholder=%s bundle=%s executable=%s appTags=%s\n",
++		    bid.UTF8String, installed.stringValue.UTF8String ?: "unknown",
++		    placeholder.stringValue.UTF8String ?: "unknown", url.path.UTF8String ?: "none",
++		    executable.UTF8String ?: "none", tagText.UTF8String ?: "none");
++		if ([bid isEqualToString:@"ws.hbang.Terminal"]) {
++			@try {
++				NSString *sileo = @"org.coolstar.SileoStore";
++				log_icon_record(proxy, bid);
++				log_icon_record(((id (*)(Class, SEL, id, BOOL))objc_msgSend)(
++				    proxyClass, lookup, sileo, NO), sileo);
++			} @catch (NSException *ex) {
++				log_con("uicache: LSApplicationRecord diagnostics failed: %s\n", ex.reason.UTF8String);
++			}
++		}
++	}
++
++	struct stat requested, registered;
++	if ((installed && !installed.boolValue) || placeholder.boolValue) {
++		if (logState) log_err("uicache: %s has no installed non-placeholder record\n", bid.UTF8String);
++		return nil;
++	}
++	if (!url.isFileURL || (logState && !executable.length) ||
++	    stat(path.fileSystemRepresentation, &requested) ||
++	    stat(url.fileSystemRepresentation, &registered) ||
++	    requested.st_dev != registered.st_dev || requested.st_ino != registered.st_ino) {
++		if (logState) log_err("uicache: LaunchServices has no matching app with an executable for %s\n",
++		    path.fileSystemRepresentation);
++		return nil;
++	}
++	return proxy;
++}
++
++static void
++invalidate_app_icon(id ws, NSString *bid)
++{
++	SEL invalidate = sel_registerName("invalidateIconCache:");
++	if (![ws respondsToSelector:invalidate] ||
++	    !((BOOL (*)(id, SEL, id))objc_msgSend)(ws, invalidate, bid)) {
++		log_err("uicache: icon cache invalidation failed for %s\n", bid.UTF8String);
++	}
++}
++
++static void
++notify_springboard(void)
++{
++	uint32_t status = notify_post("com.hakios.uicache.rootless-apps-changed");
++	if (status != NOTIFY_STATUS_OK) {
++		log_err("uicache: SpringBoard notification failed (%u)\n", status);
++	}
++}
++
++static BOOL
++repair_jb_app(NSString *path, NSString *mainExecutable, int *finalMode, unsigned *repaired)
++{
++	NSString *root = path.stringByDeletingLastPathComponent;
++	int parent = open(root.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC);
++	BOOL ok = NO;
++	if (parent >= 0) {
++		ok = repair_macho_tree(parent, path.lastPathComponent.fileSystemRepresentation, path, repaired);
++		close(parent);
++	} else {
++		log_err("uicache: cannot open %s (%s)\n", root.fileSystemRepresentation, strerror(errno));
++	}
++	*finalMode = executable_mode(mainExecutable);
++	if (*finalMode < 0 || (*finalMode & 0111) != 0111) {
++		log_err("uicache: main executable is missing or lacks execute bits in %s\n",
++		    path.fileSystemRepresentation);
++		return NO;
++	}
++	return ok;
++}
++
++static BOOL
++repair_registered_jb_apps(void)
++{
++	NSError *err = nil;
++	NSArray<NSString *> *entries = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:jb_apps_dir error:&err];
++	if (!entries) {
++		log_err("uicache: cannot list %s (%s)\n", jb_apps_dir.fileSystemRepresentation,
++		    err.localizedDescription.UTF8String ?: "unknown error");
++		return NO;
++	}
++	id ws = default_workspace();
++	BOOL ok = YES;
++	BOOL ready = NO;
++	for (NSString *name in entries) {
++		if (![name hasSuffix:@".app"]) continue;
++		NSString *path = [[jb_apps_dir stringByAppendingPathComponent:name] stringByResolvingSymlinksInPath];
++		if (!is_jb_app(path)) continue;
++		NSString *bid = bundle_id_at(path);
++		if (!bid.length || !registered_app_proxy(bid, path, NO)) continue;
++
++		int finalMode;
++		unsigned repaired = 0;
++		if (!repair_jb_app(path, main_executable_at(path), &finalMode, &repaired)) {
++			ok = NO;
++		} else {
++			if (repaired) invalidate_app_icon(ws, bid);
++			ready = YES;
++		}
++	}
++	if (ready) notify_springboard();
++	return ok;
++}
++
++static BOOL
++register_path(NSString *path)
++{
++	NSString *resolved = [path stringByResolvingSymlinksInPath];
++	BOOL isDir = NO;
++	if (![[NSFileManager defaultManager] fileExistsAtPath:resolved isDirectory:&isDir] || !isDir) {
++		log_err("Error: Unable to register %s (not a directory)\n", path.UTF8String);
++		return NO;
++	}
++
++	NSString *bid = bundle_id_at(resolved);
++	if (!bid.length) {
++		log_err("Error: Unable to register %s (missing bundle identifier)\n", path.UTF8String);
++		return NO;
++	}
++	BOOL containerized = is_containerized_path(resolved);
++	BOOL jbApp = is_jb_app(resolved);
++	NSString *mainExecutable = jbApp ? main_executable_at(resolved) : nil;
++	int beforeMode = executable_mode(mainExecutable);
++	log_con("uicache: step personas %s\n", bid.UTF8String);
++	NSSet<NSString *> *personas = primary_personas();
++	NSArray<NSString *> *persArray = personas ? [personas allObjects] : @[];
++	log_con("uicache: step gather %s (personas=%lu containerized=%d)\n",
++	    bid.UTF8String, (unsigned long)persArray.count, containerized);
++	NSError *err = nil;
++	NSArray *records = gather_records(resolved, containerized, personas, &err);
++	if (!records || records.count == 0) {
++		log_err("Error: Unable to register %s (gather failed: %s)\n",
++		    path.UTF8String, err ? err.description.UTF8String : "nil");
++		return NO;
++	}
++
++	log_con("uicache: step register %s (%lu records)\n",
++	    bid.UTF8String, (unsigned long)records.count);
++	id ws = default_workspace();
++	id ctx = make_request_context();
++	NSUUID *opUUID = [NSUUID UUID];
++	id appRecord = records[0];
++	NSArray *extRecords = records.count > 1 ?
++	    [records subarrayWithRange:NSMakeRange(1, records.count - 1)] : @[];
++
++	SEL ctrRegSel = sel_registerName(
++	    "registerContainerizedApplicationWithInstallationRecord:extensionInstallationRecords:"
++	    "personaUniqueStrings:operationUUID:requestContext:saveObserver:registrationError:");
++	SEL biRegSel = sel_registerName(
++	    "registerBuiltinApplicationWithInstallationRecord:extensionInstallationRecords:"
++	    "personaUniqueStrings:operationUUID:requestContext:saveObserver:registrationError:");
++
++	BOOL ok = NO;
++	err = nil;
++	if (containerized && [ws respondsToSelector:ctrRegSel]) {
++		log_con("uicache: registering %s (%lu extensions)\n",
++		    bid.UTF8String, (unsigned long)extRecords.count);
++		@try {
++			id promise = ((id (*)(id, SEL, id, id, id, id, id, id, NSError **))objc_msgSend)(
++			    ws, ctrRegSel, appRecord, extRecords, persArray, opUUID, ctx, nil, &err);
++			ok = fulfill_registration(promise, &err);
++		} @catch (NSException *ex) {
++			log_err("uicache: ctrReg threw %s: %s\n",
++			    ex.name.UTF8String, ex.reason ? ex.reason.UTF8String : "");
++			ok = NO;
++		}
++		if (!ok && extRecords.count > 0) {
++			log_con("uicache: %s failed with %lu extensions (%s), retrying app-only\n",
++			    bid.UTF8String, (unsigned long)extRecords.count,
++			    err ? err.description.UTF8String : "timeout");
++			NSError *err2 = nil;
++			@try {
++				id promise = ((id (*)(id, SEL, id, id, id, id, id, id, NSError **))objc_msgSend)(
++				    ws, ctrRegSel, appRecord, @[], persArray, [NSUUID UUID], ctx, nil, &err2);
++				ok = fulfill_registration(promise, &err2);
++			} @catch (NSException *ex) {
++				log_err("uicache: ctrReg app-only threw %s: %s\n",
++				    ex.name.UTF8String, ex.reason ? ex.reason.UTF8String : "");
++				ok = NO;
++			}
++			if (ok) err = nil;
++			else if (err2) err = err2;
++		}
++	} else if ([ws respondsToSelector:biRegSel]) {
++		SEL setAppType = sel_registerName("setApplicationType:");
++		if ([appRecord respondsToSelector:setAppType]) {
++			((void (*)(id, SEL, NSUInteger))objc_msgSend)(appRecord, setAppType, 1);
++		}
++		gForceSecuredSystemContent = YES;
++		@try {
++			ok = ((BOOL (*)(id, SEL, id, id, id, id, id, id, NSError **))objc_msgSend)(
++			    ws, biRegSel, appRecord, extRecords, persArray, opUUID, ctx, nil, &err);
++		} @catch (NSException *ex) {
++			log_err("uicache: biReg threw %s: %s\n",
++			    ex.name.UTF8String, ex.reason ? ex.reason.UTF8String : "");
++			ok = NO;
++		} @finally {
++			gForceSecuredSystemContent = NO;
++		}
++		if (!ok && [ws respondsToSelector:ctrRegSel]) {
++			if ([appRecord respondsToSelector:setAppType]) {
++				((void (*)(id, SEL, NSUInteger))objc_msgSend)(appRecord, setAppType, 4);
++			}
++			NSError *err2 = nil;
++			@try {
++				id promise = ((id (*)(id, SEL, id, id, id, id, id, id, NSError **))objc_msgSend)(
++				    ws, ctrRegSel, appRecord, extRecords, persArray, [NSUUID UUID], ctx, nil, &err2);
++				ok = fulfill_registration(promise, &err2);
++			} @catch (NSException *ex) {
++				log_err("uicache: ctrFallback threw %s: %s\n",
++				    ex.name.UTF8String, ex.reason ? ex.reason.UTF8String : "");
++				ok = NO;
++			}
++			if (ok) {
++				err = nil;
++			} else if (err2) {
++				log_con("uicache: record=%s err2=%s\n",
++				    [appRecord description].UTF8String, err2.description.UTF8String);
++			}
++		}
++	}
++
++	if (!ok) {
++		log_err("Error: Unable to register %s (%s)\n",
++		    path.UTF8String, err ? err.description.UTF8String : "unknown error");
++		return NO;
++	}
++
++	BOOL modesOK = YES;
++	if (jbApp) {
++		int registeredMode = executable_mode(mainExecutable);
++		unsigned repaired = 0;
++		int finalMode;
++		modesOK = repair_jb_app(resolved, mainExecutable, &finalMode, &repaired);
++		log_con("uicache: %s main executable mode before=%s registered=%s final=%s\n",
++		    bid.UTF8String, mode_description(beforeMode).UTF8String,
++		    mode_description(registeredMode).UTF8String, mode_description(finalMode).UTF8String);
++	}
++	if (!containerized) {
++		if (!registered_app_proxy(bid, resolved, YES) || !modesOK) return NO;
++		invalidate_app_icon(ws, bid);
++		if (jbApp) notify_springboard();
++	} else {
++		invalidate_app_icon(ws, bid);
++		notify_springboard();
++	}
++	log_con("uicache: registered %s\n", path.UTF8String);
++	return YES;
++}
++
++static BOOL
++unregister_path(NSString *path)
++{
++	NSString *resolved = [path stringByResolvingSymlinksInPath];
++	BOOL containerized = is_containerized_path(resolved);
++	id ws = default_workspace();
++	id ctx = make_request_context();
++	NSUUID *opUUID = [NSUUID UUID];
++	NSError *err = nil;
++	BOOL ok = NO;
++
++	SEL ctrUnregSel = sel_registerName(
++	    "unregisterContainerizedApplicationWithBundleIdentifier:operationUUID:"
++	    "unregistrationOperation:precondition:requestContext:saveObserver:unregistrationError:");
++	SEL biUnregSel = sel_registerName(
++	    "unregisterBuiltinApplicationAtURL:operationUUID:requestContext:saveObserver:error:");
++
++	if (containerized && [ws respondsToSelector:ctrUnregSel]) {
++		NSString *bid = bundle_id_at(resolved);
++		if (bid) {
++			ok = ((BOOL (*)(id, SEL, id, id, NSUInteger, id, id, id, NSError **))objc_msgSend)(
++			    ws, ctrUnregSel, bid, opUUID, 0, nil, ctx, nil, &err);
++		}
++	} else if ([ws respondsToSelector:biUnregSel]) {
++		NSURL *url = [NSURL fileURLWithPath:resolved isDirectory:YES];
++		gForceSecuredSystemContent = YES;
++		@try {
++			ok = ((BOOL (*)(id, SEL, id, id, id, id, NSError **))objc_msgSend)(
++			    ws, biUnregSel, url, opUUID, ctx, nil, &err);
++		} @finally {
++			gForceSecuredSystemContent = NO;
++		}
++	}
++
++	if (!ok) {
++		log_err("Error: Unable to unregister %s (%s)\n",
++		    path.UTF8String, err ? err.description.UTF8String : "unknown error");
++	}
++	return ok;
++}
++
++static int
++list_apps(void)
++{
++	id ws = default_workspace();
++	NSArray *apps = ((id (*)(id, SEL))objc_msgSend)(ws, sel_registerName("allInstalledApplications"));
++	for (id proxy in apps) {
++		NSString *bid = ((id (*)(id, SEL))objc_msgSend)(proxy, sel_registerName("applicationIdentifier"));
++		NSURL *url = ((id (*)(id, SEL))objc_msgSend)(proxy, sel_registerName("bundleURL"));
++		if (bid && url.path) {
++			printf("%s : %s\n", bid.UTF8String, url.path.UTF8String);
++		}
++	}
++	return 0;
++}
++
++static BOOL
++register_dir(NSString *dir)
++{
++	NSArray<NSString *> *entries = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil];
++	BOOL allOk = YES;
++	for (NSString *name in entries) {
++		if (![name hasSuffix:@".app"]) continue;
++		if (!register_path([dir stringByAppendingPathComponent:name])) {
++			allOk = NO;
++		}
++	}
++	return allOk;
++}
++
++int
++main(int argc, char **argv)
++{
++	@autoreleasepool {
++		enum { optRepairRegistered = 256 };
++		static const struct option opts[] = {
++			{ "all",          no_argument,       NULL, 'a' },
++			{ "path",         required_argument, NULL, 'p' },
++			{ "unregister",   required_argument, NULL, 'u' },
++			{ "list",         no_argument,       NULL, 'l' },
++			{ "force",        no_argument,       NULL, 'f' },
++			{ "force-system", no_argument,       NULL, 's' },
++			{ "respring",     no_argument,       NULL, 'r' },
++			{ "verbose",      no_argument,       NULL, 'v' },
++			{ "repair-registered", no_argument,  NULL, optRepairRegistered },
++			{ "help",         no_argument,       NULL, 'h' },
++			{ NULL, 0, NULL, 0 },
++		};
++
++		BOOL doAll = NO, doList = NO, doRepair = NO;
++		NSMutableArray<NSString *> *regPaths = [NSMutableArray array];
++		NSMutableArray<NSString *> *unregPaths = [NSMutableArray array];
++		int ch;
++		while ((ch = getopt_long(argc, argv, "ap:u:lfsrvh", opts, NULL)) != -1) {
++			switch (ch) {
++			case 'a': doAll = YES; break;
++			case 'p': [regPaths addObject:[NSString stringWithUTF8String:optarg]]; break;
++			case 'u': [unregPaths addObject:[NSString stringWithUTF8String:optarg]]; break;
++			case optRepairRegistered: doRepair = YES; break;
++			case 'l': doList = YES; break;
++			case 'f':
++			case 's':
++			case 'r':
++			case 'v': break;
++			case 'h':
++				printf("Usage: uicache [-a] [-p path] [-u path] [-l] [--repair-registered]\n");
++				return 0;
++			default:
++				return 1;
++			}
++		}
++
++		load_frameworks();
++
++		if (doList) {
++			return list_apps();
++		}
++
++		BOOL ok = YES;
++		for (NSString *p in unregPaths) {
++			if (!unregister_path(p)) ok = NO;
++		}
++		for (NSString *p in regPaths) {
++			if (!register_path(p)) ok = NO;
++		}
++		if (doAll) {
++			if (!register_dir(jb_apps_dir)) ok = NO;
++		}
++		if (doRepair && !repair_registered_jb_apps()) ok = NO;
++		return ok ? 0 : 1;
++	}
++}
+diff --git a/darwin/tools/mkimage26.py b/darwin/tools/mkimage26.py
+index d5ddf13..62a9ed4 100644
+--- a/darwin/tools/mkimage26.py
++++ b/darwin/tools/mkimage26.py
+@@ -6,6 +6,8 @@ pacstrip rewrote (darwin26/dyld-strip).
+ usage: [IOS=DIR] [WALLPAPER=COLOUR] [METAL=1] mkimage26.py [--min | --prune | --lean] [--metal] OUT.apfs      (IOS: the unpacked IPSW, default ios27 beside the
+                                                               repository; darwin/tools/unpack.sh)
+ 
++  JB=1    require Procursus + Sileo + TrollStore; JB=0 disables; JB=DIR selects a prefix
++
+   --min   only what proves the user space runs: launchd, dyld, the cache and a few programs of /bin
+           and /usr/bin; the rest of the system is left out
+   (default) the files select-system.py chooses (the rules of 16.5's image), applied to iOS 26/27
+@@ -40,6 +42,7 @@ import shutil
+ import struct
+ import subprocess
+ import sys
++import tarfile
+ from concurrent.futures import ThreadPoolExecutor
+ 
+ HERE = os.path.dirname(os.path.abspath(__file__))
+@@ -359,40 +362,155 @@ def default_wallpaper():
+     print(f'mkimage26: the default wallpaper is Stripe {identifier}')
+ 
+ 
+-JB = os.environ.get('JB') or REPO + '/components/tweaks/jb/root/var/jb'
+-# what Sileo moves, copies and removes files with as root, from /bin (userland/build.sh's SILEO_BIN)
+-SILEO_BIN = ('chmod', 'cp', 'mkdir', 'mv', 'rm')
++JB_ENV = os.environ.get('JB')
++JB = JB_ENV or REPO + '/components/tweaks/jb/root/var/jb'
++if JB == '1':
++    JB = REPO + '/components/tweaks/jb/root/var/jb'
++JB_REQUIRED = JB_ENV not in (None, '', '0')
++# what Sileo moves, copies and removes files with as root, from /bin (userland/build.sh's SILEO_BIN;
++# sh too, as nabu has it: maintainer scripts reach for /bin/sh and iOS's /bin has no shell)
++SILEO_BIN = ('chmod', 'cp', 'mkdir', 'mv', 'rm', 'sh')
++
++
++def load_dylib(path, name):
++    """Add a load command in existing Mach-O header padding; fail rather than shift code."""
++    with open(path, 'rb') as f:
++        data = bytearray(f.read())
++    if struct.unpack_from('<I', data)[0] != 0xfeedfacf:
++        raise ValueError('TrollStore must be a thin arm64 Mach-O')
++    ncmds, size = struct.unpack_from('<II', data, 16)
++    end = 32 + size
++    encoded = name.encode() + b'\0'
++    length = (24 + len(encoded) + 7) & ~7
++    first_section = len(data)
++    at = 32
++    for _ in range(ncmds):
++        cmd, cmdsize = struct.unpack_from('<II', data, at)
++        if cmdsize < 8 or at + cmdsize > end:
++            raise ValueError('invalid Mach-O load commands')
++        if cmd == 0x19:
++            nsects = struct.unpack_from('<I', data, at + 64)[0]
++            for i in range(nsects):
++                offset = struct.unpack_from('<I', data, at + 72 + i * 80 + 48)[0]
++                if offset:
++                    first_section = min(first_section, offset)
++        at += cmdsize
++    if end + length > first_section or any(data[end:end + length]):
++        raise ValueError('no Mach-O header padding for persona shim')
++    command = struct.pack('<IIIIII', 0xc, length, 24, 0, 0, 0) + encoded
++    data[end:end + length] = command.ljust(length, b'\0')
++    struct.pack_into('<II', data, 16, ncmds + 1, size + length)
++    with open(path, 'wb') as f:
++        f.write(data)
++
++
++def trollstore_app(required=True):
++    """Use the release UI with our set-ID helper: no dependency on persona 99/CoreTrust.
++    Adapted from iPadOS-nabu (hxfuxyy/iPadOS-nabu@27.2, APSL-2.0)."""
++    archive = os.environ.get('TROLLSTORE') or REPO + '/components/tweaks/jb/trollstore/TrollStore.tar'
++    helper, shim = OBJ + '/trollinstall', OBJ + '/trollstore-persona.dylib'
++    if not all(os.path.isfile(p) for p in (archive, helper, shim)):
++        if required:
++            raise SystemExit('mkimage26: TrollStore.tar or adapter missing; run components/tweaks/tools/build-trollinstall.sh and fetch TrollStore.tar (see the mi9t-hackios JB notes)')
++        print('mkimage26: TrollStore.tar or adapter missing; Sileo-only prefix (JB=1 requires TrollStore)')
++        return False
++    if not os.path.isfile(JB + '/usr/bin/ldid'):
++        raise SystemExit('mkimage26: missing device ldid; rerun components/tweaks/tools/mk-jb.sh')
++    app = os.path.join(WORK, 'Applications/TrollStore.app')
++    with tarfile.open(archive) as tar:
++        for member in tar:
++            parts = member.name.rstrip('/').split('/')
++            if parts[0] != 'TrollStore.app' or any(p in ('..', '.') for p in parts):
++                raise ValueError('unsafe TrollStore archive path')
++            if any(p.startswith('._') for p in parts):
++                continue
++            if not (member.isdir() or member.isfile()):
++                raise ValueError('unexpected TrollStore archive member')
++            try:
++                tar.extract(member, os.path.join(WORK, 'Applications'), filter='data')
++            except TypeError:  # python < 3.12 has no filter= (members are validated above)
++                tar.extract(member, os.path.join(WORK, 'Applications'))
++    shutil.copyfile(helper, app + '/trollstorehelper')
++    shutil.copyfile(shim, app + '/persona.dylib')
++    load_dylib(app + '/TrollStore', '/Applications/TrollStore.app/persona.dylib')
++    ldid = os.environ.get('LDID') or shutil.which('ldid')
++    if not ldid:
++        raise SystemExit('mkimage26: set LDID to the host ldid executable')
++    for name in ('TrollStore', 'PersistenceHelper'):
++        path = app + '/' + name
++        ent = subprocess.run([ldid, '-e', path], check=True, capture_output=True).stdout
++        entpath = app + '/.entitlements.plist'
++        with open(entpath, 'wb') as f:
++            f.write(ent)
++        subprocess.run([ldid, '-Cadhoc', '-S' + entpath if ent else '-S', path], check=True)
++        os.unlink(entpath)
++        os.chmod(path, 0o755)
++    os.chmod(app + '/trollstorehelper', 0o4755)
++    os.chmod(app + '/persona.dylib', 0o755)
++    ldid_link = app + '/ldid'
++    if os.path.lexists(ldid_link):
++        os.unlink(ldid_link)
++    os.symlink('/var/jb/usr/bin/ldid', ldid_link)
++    with open(app + '/ldid.version', 'w') as f:
++        f.write('2.1.5-procursus7\n')
++    print('mkimage26: TrollStore UI + set-ID HakiOS IPA installer in /Applications/TrollStore.app')
++    return True
+ 
+ 
+ def package_prefix():
+     """
+-    The package manager's prefix, when components/tweaks/tools/mk-jb.sh has fetched one (JB=DIR for another, JB=0 for none):
+-    the Procursus bootstrap with Sileo and ElleKit in it, as /jb, which init grafts onto /private/var/jb at every
+-    boot (init/init.c; var_store leaves it out). Its applications are system applications here, in
+-    /Applications, where LaunchServices finds them by itself; and /bin gets the five programs Sileo runs from
+-    there as root, which iOS's /bin (df and ps) has not: without them every package Sileo downloaded stopped
+-    short of apt's archives ("Unable to fetch some archives"), as on 16.5.
++    The package manager's prefix, when components/tweaks/tools/mk-jb.sh has fetched one (JB=1 or JB=DIR
++    requires it, JB=0 omits it, JB unset auto-detects the cache): the Procursus bootstrap with Sileo and
++    ElleKit in it, as /jb, which init grafts onto /private/var/jb at every boot (init/init.c; var_store
++    leaves it out). Its applications are system applications here, in /Applications, where LaunchServices
++    finds them by itself; TrollStore is added the same way (trollstore_app, nabu). And /bin gets the
++    programs Sileo runs from there as root, which iOS's /bin (df and ps) has not: without them every
++    package Sileo downloaded stopped short of apt's archives ("Unable to fetch some archives"), as on 16.5.
+     """
+-    if os.environ.get('JB') == '0' or not os.path.isdir(JB):
++    if JB_ENV == '0':
++        return
++    if not os.path.isdir(JB):
++        if JB_REQUIRED:
++            raise SystemExit(f'mkimage26: missing bootstrap: {JB}; run components/tweaks/tools/mk-jb.sh')
+         return
+     import glob
+ 
+     dst = os.path.join(WORK, 'jb')
+     shutil.copytree(JB, dst, symlinks=True)
+-    apps = []
+-    for app in sorted(glob.glob(os.path.join(dst, 'Applications', '*.app'))):
+-        shutil.copytree(app, os.path.join(WORK, 'Applications', os.path.basename(app)), symlinks=True)
+-        apps.append(os.path.basename(app))
++    apt_config = os.path.join(dst, 'etc/apt/apt.conf.d/10hakios.conf')
++    os.makedirs(os.path.dirname(apt_config), exist_ok=True)
++    if os.path.lexists(apt_config):
++        os.unlink(apt_config)
++    shutil.copyfile(REPO + '/components/tweaks/tools/apt.conf', apt_config)
++    apps = [os.path.basename(p) for p in glob.glob(os.path.join(dst, 'Applications', '*.app'))]
++    helper = os.path.join(dst, 'Applications/Sileo.app/giveMeRoot')
++    if not os.path.isfile(helper):
++        raise SystemExit('mkimage26: bootstrap has no Sileo giveMeRoot; rerun components/tweaks/tools/mk-jb.sh')
++    os.chmod(helper, 0o4755)
++    os.makedirs(os.path.join(WORK, 'private/preboot/jb-rw'), exist_ok=True)
++    trollstore_app(required=JB_REQUIRED or bool(os.environ.get('TROLLSTORE')))
++    for app in apps:
++        system = os.path.join(WORK, 'Applications', app)
++        if app == 'Sileo.app' and os.path.lexists(system):
++            if os.path.islink(system) or not os.path.isdir(system):
++                os.unlink(system)
++            else:
++                shutil.rmtree(system)
++        if not os.path.exists(system):
++            shutil.copytree(os.path.join(dst, 'Applications', app), system, symlinks=True)
+     os.makedirs(os.path.join(WORK, 'bin'), exist_ok=True)
+     for name in SILEO_BIN:
+         link = os.path.join(WORK, 'bin', name)
+         if not os.path.lexists(link):
+             os.symlink('/var/jb/usr/bin/' + name, link)
++    os.makedirs(os.path.join(WORK, 'usr/bin'), exist_ok=True)
++    env = os.path.join(WORK, 'usr/bin/env')
++    if not os.path.lexists(env):
++        os.symlink('/var/jb/usr/bin/env', env)
+     files = sum(len(f) + len(d) for _, d, f in os.walk(dst))
+     print(f'mkimage26: the package manager\'s prefix as /jb ({files} entries), {", ".join(apps) or "no applications"} '
+           f'in /Applications, /bin/{{{",".join(SILEO_BIN)}}} into it')
+ 
+-
+ def modem_firmware():
+     """
+     MODEM_FW=DIR: the phone's modem firmware as /fw of the image, where the modem driver (boot-arg modem=1,
+diff --git a/darwin/userland/root26-darwin.sh b/darwin/userland/root26-darwin.sh
+index be4bd32..bef234d 100644
+--- a/darwin/userland/root26-darwin.sh
++++ b/darwin/userland/root26-darwin.sh
+@@ -44,6 +44,20 @@ JOBS=${JOBS-"
+ [ -f "$OBJ/libhakios.dylib" ] || { echo "root26-darwin.sh: no libraries in $OBJ: darwin/userland/inj26.sh first" >&2; exit 1; }
+ [ -s "$IOS/var.skel" ] || { echo "root26-darwin.sh: no $IOS/var.skel: darwin/tools/unpack.sh makes it" >&2; exit 1; }
+ 
++# JB (mi9t-hackios patch, adapted from iPadOS-nabu): with HAKIOS_JB=1 / JB=DIR|1 the small image gets the
++# jb-boot launchd job and the TrollStore adapter binaries (trollinstall/uicache) built into $OBJ; the
++# system image side (Procursus prefix as /jb + TrollStore.app) is mkimage26.py's. Off by default.
++HAKIOS_JB_ENABLED=0
++case "${HAKIOS_JB:-${JB:-0}}" in
++0|no|false|'') ;;
++*) HAKIOS_JB_ENABLED=1 ;;
++esac
++if [ "$HAKIOS_JB_ENABLED" = 1 ]; then
++	if [ ! -x "$OBJ/trollinstall" ] || [ ! -x "$OBJ/trollstore-persona.dylib" ] || [ ! -x "$OBJ/uicache" ]; then
++		bash "$RN/../components/tweaks/tools/build-trollinstall.sh"
++	fi
++fi
++
+ # --- our programs ------------------------------------------------------------------------------------
+ # process 1 and the job runner (init), and the system image's /sbin/launchd (stage0, which mounts this
+ # image on /hakios and starts init): static, without libc or dyld (libmini)
+@@ -372,6 +386,23 @@ J=$IOS/jobs26
+ rm -rf "$J"
+ mkdir -p "$J"
+ cp "$US/launchd/demo.plist" "$J/"
++if [ "$HAKIOS_JB_ENABLED" = 1 ]; then
++	cp "$RN/../components/tweaks/tools/jb-boot.sh" "$T/etc/jb-boot.sh"
++	cp "$RN/../components/tweaks/tools/jb-apt-setup.sh" "$T/etc/jb-apt-setup.sh"
++	cp "$RN/../components/tweaks/tools/apt.conf" "$T/etc/jb-apt.conf"
++	if [ -x "$OBJ/uicache" ]; then
++		install -m 04755 "$OBJ/uicache" "$T/bin/uicache"
++	fi
++	printf '/var/jb/bin/sh /hakios/etc/jb-boot.sh\n' > "$T/etc/rc.jb"
++	python3 - "$J/com.hakios.jb.plist" <<'PYJB'
++import plistlib, sys
++with open(sys.argv[1], 'wb') as f:
++    plistlib.dump({'Label': 'com.hakios.jb', 'RunAtLoad': True,
++                  'ProgramArguments': ['/hakios/sbin/init', '/hakios/etc/rc.jb'],
++                  'ProcessType': 'Background',
++                  'StandardOutPath': '/dev/console', 'StandardErrorPath': '/dev/console'}, f)
++PYJB
++fi
+ # iOS 26's launchd, on a normal boot, refuses to start a job whose program is not a platform binary
+ # ("unexpected exec of non-platform binary: /hakios/sbin/init"); the kernel's AMFI stand-in takes a
+ # signature marked ad hoc (CodeDirectory flag CS_ADHOC) for one. Our programs are either unsigned or
+@@ -396,6 +427,9 @@ PY
+ 	echo "  signed ad hoc: ${f#$T/}"
+ done
+ rm -f "$ENT"
++if [ "$HAKIOS_JB_ENABLED" = 1 ] && [ -x "$OBJ/trollinstall" ]; then
++	install -m 04755 "$OBJ/trollinstall" "$T/bin/trollinstall"
++fi
+ # The audio server (audiomxd, Darwin 26's) with its output device above: volume, the slider in Control Center and the
+ # sound of a timer depend on it. bluetoothd stays enabled: without it audiomxd asks for com.apple.bluetooth.xpc
+ # thousands of times a second.

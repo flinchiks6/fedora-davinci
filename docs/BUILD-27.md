@@ -357,6 +357,55 @@ scripts/davinci.sh run       # телефон в Android или fastboot, под
 - `system` **ничего не пишет в телефон** сам — он печатает команду. Запись — только после проверки `plan` вместо `write` и осознанно.
 - `run` грузит систему с RAM: сессия 900 секунд (`RUN_SECS=`), потом телефон сам возвращается в Android. В конце сессии экран может погаснуть/«просесть» по яркости — это истёкший таймер, а не зависание. Длительность: `RUN_SECS=3600` — час, `RUN_SECS=0` — без таймера (тогда остановка — `./bench stop` из папки ядра). Логи — в `logs/`, при нескольких телефонах указывай `ANDROID_SERIAL=...`. Дополнительные аргументы загрузки можно передать после `run` (см. `boot-args.md` в ядре; база — `wifi=1 bl_level=400 bl_auto=0`, для Metal добавляются `gpu=1 metal=1 metal_procs=backboardd`). Рекомендуемый запуск для davinci: `scripts/davinci.sh run gpu=1 metal=1 metal_procs=backboardd adsp=1 sound=3`.
 
+### Джейлбрейк (опционально): Sileo, ElleKit и TrollStore
+
+С флагом `--jb` в образ системы встраивается джейлбрейк-слой, как в гайде nabu
+(iPadOS на Xiaomi Pad 5): Procursus-bootstrap, **Sileo**, **ElleKit** и **TrollStore**.
+У upstream-davinci сама основа уже была (`mk-jb.sh` собирает префикс, `mkimage26.py`
+клал его в образ как `/jb`, init graft'ил на `/private/var/jb`) — не хватало TrollStore
+и автоподготовки префикса при загрузке. Их добавляет наш патч
+[`patches/hakios-jb-davinci.patch`](../patches/hakios-jb-davinci.patch) (адаптация
+nabu `@27.2` под APSL-2.0): патч применяется к дереву ядра, собирает `trollinstall` + persona-shim +
+свой `uicache`, ставит в малый образ job `com.hakios.jb` (apt-setup, dpkg-lists,
+firmware-запись, регистрация приложений), а `mkimage26.py` кладёт TrollStore.app
+из релиза opa334 с нашим set-ID инсталлятором вместо persona 99/CoreTrust.
+
+```sh
+./scripts/install.sh --prebuilt --jb   # или без --prebuilt — флаг jb работает в обоих режимах
+```
+
+Что делает `--jb` по шагам: применяет патч к дереву ядра в `work/` (повторно —
+пропускает), при неполном префиксе запускает upstream `mk-jb.sh` (качает бутстрап,
+Sileo 2.5.1 и ElleKit 0.4.5 с apt.procurs.us / ellekit.space; с патчем в preinstall
+также `ldid` и `libplist3` — без них TrollStore не подписывает IPA), качает
+`TrollStore.tar` из последнего релиза opa334 в
+`work/hakios-xnu-kernel-davinci/components/tweaks/jb/trollstore/` и экспортирует
+`JB=1 HAKIOS_JB=1` сборке и `system` (образу). Готовые свои префикс/архив можно
+указать явно: `--jb=/path/to/jb --trollstore=/path/to/TrollStore.tar`.
+Нюанс `--prebuilt --jb`: адаптер компилируется `xnu-clang` из kernel-deps, поэтому
+deps должны уже существовать (полная сборка ядра хотя бы один раз).
+
+Вручную то же самое (если собираешь шагами выше, а не установщиком):
+
+```sh
+cd work/hakios-xnu-kernel-davinci
+git apply ../../patches/hakios-jb-davinci.patch
+bash components/tweaks/tools/mk-jb.sh
+mkdir -p components/tweaks/jb/trollstore
+curl -fL https://github.com/opa334/TrollStore/releases/latest/download/TrollStore.tar \
+  -o components/tweaks/jb/trollstore/TrollStore.tar
+HAKIOS_JB=1 JB=1 scripts/davinci.sh build
+HAKIOS_JB=1 JB=1 scripts/davinci.sh system
+```
+
+Первый запуск с JB-образом: на домашнем экране должны быть **Sileo** и
+**TrollStore**, в логе загрузки — `jb-boot:`. Честные оговорки: это ещё
+экспериментальная ветка (первый boot-test на davinci — за тобой, пришли лог, если
+иконок нет); префикс graft'ится заново при каждой загрузке, поэтому пакеты и твики,
+поставленные через Sileo, могут не переживать перезагрузку (upstream так и пишет
+про `rc.jobs.jb`); приложения из App Store по-прежнему не откроются (зашифрованы
+под Apple) — TrollStore ставит IPA-файлы напрямую, это другой путь, а не App Store.
+
 ## Постоянная загрузка без ПК (опционально)
 
 Обычный запуск (`davinci.sh run`) каждый раз грузит iOS с компьютера по

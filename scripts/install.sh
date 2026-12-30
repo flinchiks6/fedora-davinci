@@ -6,6 +6,9 @@
 #   ./scripts/install.sh --skip-build        остановиться перед сборкой ядра
 #   ./scripts/install.sh --prebuilt          готовые ядро/загрузчик/Metal из релиза репозитория
 #                                            (IPSW и образы всё равно собираются из твоей копии iOS)
+#   ./scripts/install.sh --jb                + джейлбрейк в образе: Procursus, Sileo, ElleKit, TrollStore
+#                                            (патч patches/hakios-jb-davinci.patch на дерево ядра, JB=1)
+#   ./scripts/install.sh --jb=/path/to/jb    готовый префикс /var/jb вместо скачивания бутстрапа
 #   ./scripts/install.sh --ipsw-file FILE    использовать уже скачанный IPSW
 #   XBL_EXTRACT=/path/dir ./scripts/install.sh   заодно собрать UEFI (нужен вывод UEFIReader по xbl)
 #
@@ -33,12 +36,20 @@ SUDO=""
 DRY_RUN=${DRY_RUN:-0}
 SKIP_BUILD=0
 PREBUILT=${PREBUILT:-0}
+JB=${JB:-0}
+TROLLSTORE=${TROLLSTORE:-}
+JB_ENABLED=0
+[ -n "$JB" ] && [ "$JB" != 0 ] && JB_ENABLED=1
 ORIG_ARGS=("$@")
 for a in "$@"; do
 	case "$a" in
 	--dry-run) DRY_RUN=1 ;;
 	--skip-build) SKIP_BUILD=1 ;;
 	--prebuilt) PREBUILT=1 ;;
+	--jb) JB_ENABLED=1; [ "${JB:-0}" = "0" ] && JB=1 ;;
+	--jb=*) JB_ENABLED=1; JB=${a#--jb=} ;;
+	--no-jb) JB_ENABLED=0; JB=0 ;;
+	--trollstore=*) TROLLSTORE=${a#--trollstore=}; JB_ENABLED=1; [ "${JB:-0}" = "0" ] && JB=1 ;;
 	--ipsw-file) ;;
 	--help | -h)
 		sed -n '2,20p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
@@ -78,6 +89,79 @@ run_in() {
 		echo "+ (cd $dir && $*)"
 		(cd "$dir" && "$@")
 	fi
+}
+
+# ---------------------------------------------------------------- JB (опционально, --jb)
+# Ставит на дерево ядра патч patches/hakios-jb-davinci.patch (TrollStore-адаптер с nabu:
+# trollinstall/persona/custom uicache + jb-boot job в root26), готовит Procursus-префикс
+# (mk-jb.sh из davinci: бутстрап + Sileo + ElleKit, с нашим патчем — ещё ldid/libplist3)
+# и TrollStore.tar из релиза opa334, затем экспортирует JB/HAKIOS_JB/TROLLSTORE сборке.
+prepare_jb() {
+	[ "$JB_ENABLED" = "1" ] || return 0
+	say "JB: Sileo + ElleKit + TrollStore в образе (патч davinci из nabu)"
+	local jb_patch="$REPO/patches/hakios-jb-davinci.patch"
+	local jb_cache="$KERNEL/components/tweaks/jb/root/var/jb"
+	local jb_prefix="$JB"
+	case "$jb_prefix" in
+	''|1) jb_prefix="$jb_cache" ;;
+	/*) ;;
+	*) jb_prefix="$PWD/$jb_prefix" ;;
+	esac
+	local troll_tar="$TROLLSTORE"
+	case "$troll_tar" in
+	'') troll_tar="$KERNEL/components/tweaks/jb/trollstore/TrollStore.tar" ;;
+	/*) ;;
+	*) troll_tar="$PWD/$troll_tar" ;;
+	esac
+	if [ "$DRY_RUN" = "1" ]; then
+		echo "[dry-run] git -C $KERNEL apply $jb_patch (если ещё не применён)"
+	else
+		[ -f "$jb_patch" ] || die "нет патча $jb_patch"
+		if git -C "$KERNEL" apply --check "$jb_patch" 2>/dev/null; then
+			git -C "$KERNEL" apply "$jb_patch" || die "патч JB не применился к дереву ядра — оно изменено вручную? Проверь: git -C $KERNEL status"
+			echo "JB: патч применён к дереву ядра"
+		elif git -C "$KERNEL" apply --reverse --check "$jb_patch" 2>/dev/null; then
+			echo "JB: патч уже применён к дереву ядра"
+		else
+			die "патч JB не применился и не отменён обратно чисто — дерево ядра изменено вручную? Проверь: git -C $KERNEL status"
+		fi
+	fi
+	# бутстрап: пересобирать только неполный префикс (mk-jb.sh заново качает недостающее и пересобирает root/)
+	local jb_need=0
+	[ -x "$jb_prefix/usr/bin/uicache" ] || jb_need=1
+	[ -x "$jb_prefix/usr/bin/ldid" ] || jb_need=1
+	[ -f "$jb_prefix/Applications/Sileo.app/giveMeRoot" ] || jb_need=1
+	[ -f "$jb_prefix/usr/lib/libellekit.dylib" ] || jb_need=1
+	if [ "$jb_need" = "1" ]; then
+		if [ "$jb_prefix" = "$jb_cache" ]; then
+			say "JB: собираю Procursus-префикс (mk-jb.sh: бутстрап + Sileo + ElleKit + ldid)"
+			run_in "$KERNEL" bash components/tweaks/tools/mk-jb.sh
+		else
+			die "JB-префикс $jb_prefix неполный (нет uicache/ldid/Sileo/ElleKit). Собери его mk-jb.sh в дереве ядра (получится .../jb/root/var/jb) или запусти с --jb без пути"
+		fi
+	fi
+	if [ "$DRY_RUN" != "1" ]; then
+		[ -x "$jb_prefix/usr/bin/uicache" ] && [ -x "$jb_prefix/usr/bin/ldid" ] && \
+		[ -f "$jb_prefix/Applications/Sileo.app/giveMeRoot" ] && [ -f "$jb_prefix/usr/lib/libellekit.dylib" ] || \
+			die "JB-префикс $jb_prefix неполный после mk-jb.sh — смотри лог выше"
+	fi
+	if [ ! -s "$troll_tar" ]; then
+		say "JB: качаю TrollStore.tar (opa334, последний релиз) -> $troll_tar"
+		run mkdir -p "$(dirname "$troll_tar")"
+		run curl -fL --retry 3 -o "$troll_tar" "https://github.com/opa334/TrollStore/releases/latest/download/TrollStore.tar" || die "не скачался TrollStore.tar — скачай вручную с https://github.com/opa334/TrollStore/releases и запусти с --trollstore=/path/to/TrollStore.tar"
+	fi
+	if [ "$DRY_RUN" != "1" ]; then
+		tar -tf "$troll_tar" 2>/dev/null | grep -q 'TrollStore.app/TrollStore' || die "в $troll_tar нет TrollStore.app/TrollStore — архив битый или не тот релиз TrollStore"
+		command -v ldid >/dev/null 2>&1 || [ -x "$THEOS_DIR/toolchain/linux/iphone/bin/ldid" ] || die "для JB нужен ldid на хосте (шаг 4 его качает) — поставь ldid и запусти снова"
+	fi
+	if [ "$jb_prefix" = "$jb_cache" ]; then
+		export JB=1
+	else
+		export JB="$jb_prefix"
+	fi
+	export HAKIOS_JB=1
+	export TROLLSTORE="$troll_tar"
+	echo "JB: префикс $jb_prefix; TrollStore.tar $troll_tar"
 }
 
 # ---------------------------------------------------------------- семья системы
@@ -143,7 +227,7 @@ if [ "$FAMILY" = "arch" ]; then
 	# shellcheck disable=SC2086
 	run $SUDO pacman -Sy --needed --noconfirm \
 		base-devel clang lld llvm python git perl xz flex bison m4 autoconf automake gawk \
-		curl unzip p7zip android-tools meson ninja openssl zlib file
+		curl unzip p7zip android-tools meson ninja openssl zlib file zstd
 elif [ "$FAMILY" = "debian" ]; then
 	run_in "$KERNEL" ./scripts/setup-ubuntu.sh kernel loader phone
 	# setup-ubuntu.sh (kernel loader phone) не ставит пакеты, без которых сборка
@@ -152,7 +236,7 @@ elif [ "$FAMILY" = "debian" ]; then
 	# libssl-dev — утилите pacstrip (openssl/sha.h), python3-venv — mk-mesa.sh на
 	# этапе Metal (python3 -m venv). На Arch они уже есть в базе.
 	# shellcheck disable=SC2086
-	run $SUDO apt-get install -y -q p7zip-full uuid-dev libncurses-dev libssl-dev zlib1g-dev python3-venv
+	run $SUDO apt-get install -y -q p7zip-full uuid-dev libncurses-dev libssl-dev zlib1g-dev python3-venv zstd
 fi
 
 # ---------------------------------------------------------------- theos + SDK
@@ -357,7 +441,9 @@ if [ -d /usr/lib/llvm-20/bin ]; then
 fi
 if [ "$SKIP_BUILD" = "1" ]; then
 	warn "--skip-build: сборку пропускаю. Команда: (cd $KERNEL && scripts/davinci.sh build)"
+	[ "$JB_ENABLED" = "1" ] && warn "--jb с --skip-build не работает: JB собирается внутри сборки образов. Запусти без --skip-build"
 elif [ "$PREBUILT" = "1" ]; then
+	prepare_jb
 	# Быстрый путь: ядро, загрузчик и Metal-плагин — готовым релизом репозитория
 	# (собраны CI из открытых исходников: XNU BSD, Metal — Hakios/Mesa).
 	# Образы из IPSW (inj26/strip/root26/system) собираются локально как обычно:
@@ -423,6 +509,7 @@ elif [ "$PREBUILT" = "1" ]; then
 	fi
 	run_in "$KERNEL" ./scripts/davinci.sh system
 else
+	prepare_jb
 	run_in "$KERNEL" ./scripts/davinci.sh build
 	run_in "$KERNEL" ./scripts/davinci.sh system
 fi
@@ -458,3 +545,8 @@ cat <<EOF
  и дособирает только недостающее.
 ========================================================================
 EOF
+
+if [ "$JB_ENABLED" = "1" ]; then
+	echo ""
+	echo "JB включён: в системе должны быть Sileo, ElleKit и TrollStore. Если после первого запуска их нет — смотри лог загрузки (jb-boot) и docs/BUILD-27.md, раздел «Джейлбрейк (опциональный)»."
+fi

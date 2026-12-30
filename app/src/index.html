@@ -301,6 +301,10 @@ details.adv summary::-webkit-details-marker { display: none; }
       <input type="radio" name="buildmode" value="full">
       <span><b>Полная сборка из исходников</b><small>Компилируется всё. На слабом компьютере — несколько часов.</small></span>
     </label>
+    <label class="choice-card">
+      <input type="checkbox" id="buildJb">
+      <span><b>Джейлбрейк в образе: Sileo, ElleKit и TrollStore</b><small>Опционально. Система собирается сразу с пакетным менеджером и магазином IPA (патч davinci по примеру nabu); сборка станет длиннее.</small></span>
+    </label>
     <button class="btn btn-big" id="btnBuild">Собрать iOS</button>
     <button class="btn btn-next" id="btnNext3" hidden>Дальше: раздел на телефоне →</button>
   </section>
@@ -755,7 +759,8 @@ for i in range(n):
 
   $("#btnBuild").addEventListener("click", async () => {
     const mode = (document.querySelector('input[name="buildmode"]:checked') || {}).value || "prebuilt";
-    const script = "cd " + repo() + " && ./scripts/install.sh" + (mode === "prebuilt" ? " --prebuilt" : "");
+    const jb = $("#buildJb") && $("#buildJb").checked ? " --jb" : "";
+    const script = "cd " + repo() + " && ./scripts/install.sh" + (mode === "prebuilt" ? " --prebuilt" : "") + jb;
     if (await runShell(script, "сборка iOS", "build")) markDone(3);
   });
 
