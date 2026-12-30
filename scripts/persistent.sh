@@ -19,7 +19,7 @@
 #   ./scripts/persistent.sh --dry-run      только показать план и команды
 #   ./scripts/persistent.sh                собрать, протестировать, прошить
 #   ./scripts/persistent.sh --yes          без вопросов (всё равно с бэкапом и тестом)
-#   ./scripts/persistent.sh --ramdisk=FILE ramdisk для payload (по умолчанию root26-darwin.apfs)
+#   ./scripts/persistent.sh --ramdisk=FILE ramdisk для payload (по умолчанию flashboot.apfs)
 #   ./scripts/persistent.sh --boot-args="gpu=1 metal=1 ..."  доп. аргументы загрузки
 #   ./scripts/persistent.sh --run-secs=N   через N секунд ядро вернётся и телефон
 #                                          перезагрузится в iOS снова (0 = без таймера)
@@ -176,9 +176,13 @@ LOADER_EFI="${LOADER_EFI:-$(first_existing \
 need_file "${LOADER_EFI:-$KERNEL_DIR/arch/arm64/boot/loader-davinci.efi}" "загрузчик: arch/arm64/boot/build.sh в дереве ядра (davinci.sh build) или prebuilt"
 
 if [ -z "$RAMDISK_FILE" ]; then
-	RAMDISK_FILE=$(first_existing "$IOS_DIR/root26-darwin.apfs" "$IOS_DIR/root.apfs" || true)
+	# В payload one-shot режима ramdisk-entry становится корнем md0. В bench
+	# эту роль играет flashboot.apfs (резидентный образ), а root26-darwin.apfs
+	# монтируется вторым (/hakios, md1) — корнем md0 он быть не должен:
+	# с ним ядро стартует (jumping to kernel) и встаёт на логе loader.
+	RAMDISK_FILE=$(first_existing "$IOS_DIR/flashboot.apfs" "$IOS_DIR/root26-darwin.apfs" "$IOS_DIR/root.apfs" || true)
 fi
-need_file "${RAMDISK_FILE:-$IOS_DIR/root26-darwin.apfs}" "ramdisk собирается из твоего IPSW (davinci.sh build); другой файл: --ramdisk=FILE"
+need_file "${RAMDISK_FILE:-$IOS_DIR/flashboot.apfs}" "ramdisk собирается из твоего IPSW (davinci.sh build); другой файл: --ramdisk=FILE"
 
 IDENTITY_BLOB=""
 IDENT_SRC=$(first_existing "$KERNEL_DIR/firmware/davinci/identity.bin" || true)
@@ -336,12 +340,16 @@ else
 
 Теперь смотри на телефон: iOS должна подняться САМА, без следующих команд
 с компьютера (loader в one-shot режиме запускает ядро из образа).
+Лог загрузчика на экране в первые секунды — нормально; дальше должен
+появиться домашний экран iOS. Если экран замер на тексте loader дольше
+минуты — тест ПРОВАЛЕН (ядро не поднялось), ниже отвечай n.
+Не подтверждай прошивку, не увидев домашний экран!
 Сессия с --run-secs=0 бесконечная — останови её удержанием питания ~15 с,
 телефон выключится (образ ещё не прошит, включится стоковый Android).
 
 EOF
 		confirm "iOS загрузилась автономно из тестового образа?" ||
-			die "тест не пройден — НЕ прошиваю. Подсказки: другой --ramdisk (например $IOS_DIR/flashboot.apfs), --boot-args, ещё раз fastboot boot вручную: fastboot boot $OUT_IMG"
+			die "тест не пройден — НЕ прошиваю. Подсказки: попробуй второй ramdisk --ramdisk=$IOS_DIR/root26-darwin.apfs (если брался flashboot) или наоборот, --boot-args, ещё раз fastboot boot вручную: fastboot boot $OUT_IMG. Если оба варианта встают на логе loader — пришли фото экрана после jumping to kernel."
 	fi
 fi
 
