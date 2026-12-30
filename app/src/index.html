@@ -227,30 +227,38 @@ details.adv summary::-webkit-details-marker { display: none; }
 </header>
 
 <div class="segments" id="segments" aria-hidden="true">
-  <span></span><span></span><span></span><span></span><span></span><span></span>
+  <span></span><span></span><span></span><span></span><span></span>
 </div>
 
 <main class="wizard">
   <!-- ШАГ 1 -->
   <section class="card step-panel" data-panel="1">
-    <div class="kicker">Шаг 1 из 6 · Подготовка</div>
-    <h1>Установим всё на компьютер</h1>
-    <p class="lead">Приложение само скачает программы для сборки и официальную прошивку iOS 27.2
-    с серверов Apple (~10 ГБ — это самая долгая часть). Телефон пока не нужен.
-    Займёт 10–25 минут: можно просто подождать, компьютер сделает всё сам.</p>
+    <div class="kicker">Шаг 1 из 5 · Подготовка</div>
+    <h1>Телефон и компьютер</h1>
+    <p class="lead">Приложение больше не собирает iOS. Оно прошивает <b>готовый PC-архив</b>
+    с компьютера по adb/fastboot и так же восстанавливает Android из папки бэкапов разделов.
+    Сам архив собирается один раз скриптом <code>./scripts/make-pc-package.sh</code>.</p>
     <div class="wsl-box" id="wslBox" hidden>
-      <b>Windows: сначала — среда Linux одной кнопкой</b>
-      <p>Сборке нужен Linux. Приложение само поставит Ubuntu внутрь Windows — тебе останется один раз придумать пароль пользователя Linux в открывшемся окне.</p>
+      <b>Windows: среда Linux одной кнопкой</b>
+      <p>Командам приложения нужен Linux (adb/fastboot и shell). Приложение само поставит Ubuntu внутрь Windows — тебе останется один раз придумать пароль пользователя Linux в открывшемся окне.</p>
       <div class="st-row"><span class="st-dot" id="dotWsl"></span><span class="st-text" id="wslStatus">WSL: проверяю…</span></div>
       <button class="btn btn-ghost" id="btnWslInstall">Установить среду одной кнопкой</button>
     </div>
     <ul class="checklist">
-      <li>Программы для сборки (поставятся сами)</li>
-      <li>Прошивка iOS 27.2 с серверов Apple и её распаковка</li>
-      <li>Инструменты для телефона (<code>adb</code>, <code>fastboot</code>)</li>
+      <li>Телефон Xiaomi Mi 9T (davinci) кабелем USB</li>
+      <li>Android с включённой отладкой по USB — или OrangeFox</li>
+      <li>Готовый PC-архив пакета (следующий шаг проверит его)</li>
     </ul>
-    <button class="btn btn-big" id="btnEnv">Подготовить компьютер</button>
-    <button class="btn btn-next" id="btnNext1" hidden>Дальше: телефон →</button>
+    <div class="st-row">
+      <span class="st-dot" id="dotAdb"></span>
+      <span class="st-text" id="rowAdb">Телефон: ещё не проверен</span>
+      <button class="btn btn-small btn-ghost" id="btnAdbCheck">Проверить телефон</button>
+    </div>
+    <div class="row">
+      <button class="btn btn-ghost" id="btnRebootRecovery">Перезагрузить телефон в recovery</button>
+      <button class="btn btn-ghost" id="btnRebootBootloader">Перезагрузить в fastboot</button>
+    </div>
+    <button class="btn btn-next" id="btnNext1" hidden>Дальше: архив и бэкап →</button>
     <details class="adv">
       <summary>Для продвинутых: папка проекта</summary>
       <label class="field"><span>Где лежит репозиторий</span><input id="repoPath" type="text" value="~/mi9t-hackios" spellcheck="false"></label>
@@ -259,144 +267,93 @@ details.adv summary::-webkit-details-marker { display: none; }
 
   <!-- ШАГ 2 -->
   <section class="card step-panel" data-panel="2" hidden>
-    <div class="kicker">Шаг 2 из 6 · Телефон</div>
-    <h1>Подключи телефон</h1>
-    <p class="lead">Нужны файлы прошивки железа именно с твоего телефона — без них не заведётся графика.
-    Подойдёт обычный Android с включённой отладкой по USB или OrangeFox. Разблокируй экран телефона.</p>
+    <div class="kicker">Шаг 2 из 5 · Архив и бэкап</div>
+    <h1>Готовый архив и бэкапы разделов</h1>
+    <p class="lead">Укажи PC-архив: каталог <code>HackiOS-davinci-pc</code> или его <code>.tar</code>/<code>.zip</code>
+    (создаётся <code>./scripts/make-pc-package.sh --tar</code>). Приложение только проверит манифест и
+    контрольные суммы — собирать iOS оно не будет. Затем снимет бэкапы ключевых разделов в отдельную папку:
+    из неё потом делается восстановление.</p>
+    <label class="field"><span>PC-архив или папка пакета</span><input id="pkgPath" type="text" value="~/mi9t-hackios/work/pc-flash/HackiOS-davinci-pc" spellcheck="false"></label>
+    <label class="field"><span>Папка бэкапов разделов</span><input id="backupPath" type="text" value="~/mi9t-hackios/work/backups" spellcheck="false"></label>
     <div class="st-row">
-      <span class="st-dot" id="dotAdb"></span>
-      <span class="st-text" id="rowAdb">Телефон: ещё не проверен</span>
-      <button class="btn btn-small btn-ghost" id="btnAdbCheck">Проверить</button>
+      <span class="st-dot" id="dotPkg"></span>
+      <span class="st-text" id="rowPkg">Архив: не проверен</span>
+      <button class="btn btn-small btn-ghost" id="btnPkgCheck">Проверить архив</button>
     </div>
     <div class="st-row">
-      <span class="st-dot" id="dotFw"></span>
-      <span class="st-text" id="rowFw">Файлы железа: не стянуты</span>
+      <span class="st-dot" id="dotBackup"></span>
+      <span class="st-text" id="rowBackup">Бэкапы разделов: не сняты</span>
+      <button class="btn btn-small btn-ghost" id="btnBackup">Снять бэкапы разделов</button>
     </div>
-    <button class="btn btn-big" id="btnFw" disabled>Стянуть файлы с телефона</button>
-    <button class="btn btn-next" id="btnNext2" hidden>Дальше: сборка →</button>
+    <ul class="checklist">
+      <li>В бэкап идут: GPT head/tail, boot, recovery, dtbo, vbmeta* (что есть на телефоне)</li>
+      <li>Целиком userdata не бэкапится: данные Android страхуй отдельным OrangeFox Backup</li>
+      <li>Новый набор пишется в подпапку с датой/временем и становится <code>latest</code></li>
+    </ul>
+    <button class="btn btn-next" id="btnNext2" hidden>Дальше: прошивка с ПК →</button>
     <details class="adv">
-      <summary>UEFI: снять xbl и собрать загрузчик (шаг 5 полного гайда)</summary>
-      <p class="hint">UEFIReader — Windows-программа: сделай из xbl папку EXTRACT в Windows
-      (инструкция в docs/BUILD-27.md), укажи её здесь и нажми кнопку — приложение само соберёт UEFI
-      и всё недостающее. Если в релизе уже есть готовый UEFI, шаг сборки его подхватит сам.</p>
-      <div class="row">
-        <button class="btn btn-small btn-ghost" id="btnXblDump">Снять xbl с телефона</button>
-      </div>
-      <label class="field"><span>Папка EXTRACT</span><input id="xblPath" type="text" placeholder="~/xbl-extract" spellcheck="false"></label>
-      <div class="row"><button class="btn btn-small btn-ghost" id="btnUefi">Собрать UEFI из EXTRACT</button></div>
+      <summary>Как сделать архив (один раз, не в приложении)</summary>
+      <p class="hint"><code>./scripts/persistent.sh --img-only …</code> и сборка системы — как раньше (скриптами, не этим приложением), затем:</p>
+      <p class="hint"><code>./scripts/make-pc-package.sh --tar</code><br>
+      Результат: <code>work/pc-flash/HackiOS-davinci-pc.tar</code> — boot.img, system.apfs, stock-boot.img, GPT-файлы, sha256sums.txt и manifest.txt.</p>
     </details>
   </section>
 
   <!-- ШАГ 3 -->
   <section class="card step-panel" data-panel="3" hidden>
-    <div class="kicker">Шаг 3 из 6 · Сборка</div>
-    <h1>Собери iOS под твой телефон</h1>
-    <p class="lead">Выбери способ. Быстрый — почти всё скачается готовым, собираются только образы
-    из твоего IPSW. Полный — всё компилируется с нуля, это честно долго.</p>
-    <label class="choice-card">
-      <input type="radio" name="buildmode" value="prebuilt" checked>
-      <span><b>Быстрый способ — рекомендуем</b><small>Ядро, графику и загрузчик скачаем готовыми. 15–30 минут.</small></span>
-    </label>
-    <label class="choice-card">
-      <input type="radio" name="buildmode" value="full">
-      <span><b>Полная сборка из исходников</b><small>Компилируется всё. На слабом компьютере — несколько часов.</small></span>
-    </label>
-    <label class="choice-card">
-      <input type="checkbox" id="buildJb">
-      <span><b>Джейлбрейк в образе: Sileo, ElleKit и TrollStore</b><small>Опционально. Система собирается сразу с пакетным менеджером и магазином IPA (патч davinci по примеру nabu); сборка станет длиннее.</small></span>
-    </label>
-    <button class="btn btn-big" id="btnBuild">Собрать iOS</button>
-    <button class="btn btn-next" id="btnNext3" hidden>Дальше: раздел на телефоне →</button>
+    <div class="kicker">Шаг 3 из 5 · Прошивка с ПК</div>
+    <h1>Прошить готовый архив с компьютера</h1>
+    <div class="warn-box">
+      <b>Опасная операция.</b> Приложение само, по порядку: проверит пакет и телефон, при необходимости
+      применит разметку GPT (33 записи, раздел darwin), при неработающем <code>/data</code> после разметки —
+      очистит userdata архивным способом, запишет <code>boot.img</code> и <code>system.apfs</code> в телефон
+      и сверит хеши после записи. Данные на userdata будут стёрты: сначала сделай бэкапы на шаге 2.
+    </div>
+    <label class="check"><input type="checkbox" id="chkFlashFormatUserdata" checked><span>Разрешить автоматическую очистку userdata, если OrangeFox не смонтирует /data после разметки</span></label>
+    <button class="btn btn-big" id="btnPlanFlash">Сначала проверить (plan)</button>
+    <button class="btn btn-danger btn-big" id="btnFlash" disabled>Прошить всё с ПК</button>
+    <button class="btn btn-next" id="btnNext3" hidden>Дальше: восстановление →</button>
+    <p class="hint">Телефон нужен в OrangeFox; приложение само перезагрузит его между фазами. Кабель не отключай,
+    пока журнал не напишет «OK».</p>
   </section>
 
   <!-- ШАГ 4 -->
   <section class="card step-panel" data-panel="4" hidden>
-    <div class="kicker">Шаг 4 из 6 · Раздел на телефоне</div>
-    <h1>Создаём место для iOS</h1>
-    <div class="warn-box">
-      <b>Сначала полный бэкап.</b> Копия данных должна лежать на флешке или ноутбуке — не в телефоне.
-      Дальше данные Android будут стёрты и восстановятся из бэкапа. Выполняй шаги по порядку, кнопки включатся сами.
+    <div class="kicker">Шаг 4 из 5 · Восстановление</div>
+    <h1>Вернуть Android из бэкапов</h1>
+    <p class="lead">Восстановление идёт из папки бэкапов разделов (по умолчанию — последний набор <code>latest</code>).
+    Стоковый boot берётся из PC-архива (<code>stock-boot.img</code>), если он там есть, иначе — из бэкапа.</p>
+    <label class="field"><span>Папка с бэкапами разделов (набор)</span><input id="restorePath" type="text" value="~/mi9t-hackios/work/backups/latest" spellcheck="false"></label>
+    <div class="toggles">
+      <label class="check"><input type="checkbox" id="chkRestoreBoot" checked><span>boot — стоковый Android (из архива, иначе из бэкапа)</span></label>
+      <label class="check"><input type="checkbox" id="chkRestoreGpt" checked><span>GPT — стоковая 32-записная (убрать darwin, вернуть полный userdata)</span></label>
+      <label class="check"><input type="checkbox" id="chkRestoreVbmeta" checked><span>dtbo и vbmeta* — из бэкапа, если есть</span></label>
+      <label class="check"><input type="checkbox" id="chkRestoreRecovery"><span>recovery — из бэкапа (перезапишет текущее рекавери)</span></label>
+      <label class="check"><input type="checkbox" id="chkRestoreFormat" checked><span>После GPT отформатировать userdata на полный размер (сотрёт данные Android)</span></label>
     </div>
-    <ol class="chain">
-      <li>
-        <div><b>Снять карту разделов телефона</b><small>Только чтение — ничего не меняет.</small></div>
-        <button class="btn" id="btnGptRecon">1 · Снять карту</button>
-      </li>
-      <li>
-        <div><b>Подготовить новую карту</b><small>Ужимаем Android и добавляем раздел darwin на 24 ГиБ. Пока только на компьютере.</small></div>
-        <button class="btn" id="btnGptBuild" disabled>2 · Подготовить</button>
-      </li>
-      <li>
-        <div><b>Записать карту в телефон</b><small>Телефон перезагрузится в recovery. Потом в OrangeFox: Wipe → Format Data → yes, затем Restore только Data с флешки.</small></div>
-        <button class="btn btn-danger" id="btnGptWrite" disabled>3 · Записать</button>
-      </li>
-    </ol>
-    <button class="btn btn-next" id="btnNext4" hidden>Дальше: запись системы →</button>
-    <div class="row">
-      <button class="btn btn-small btn-ghost" id="btnRebootRecovery">Перезагрузить телефон в recovery</button>
-    </div>
+    <button class="btn btn-big" id="btnPlanRestore">Сначала проверить (plan)</button>
+    <button class="btn btn-danger btn-big" id="btnRestore" disabled>Восстановить Android</button>
+    <button class="btn btn-next" id="btnNext4" hidden>Дальше: финиш →</button>
+    <p class="hint">Файлы и приложения Android из бэкапа разделов не восстанавливаются: для данных нужен отдельный
+    OrangeFox Backup (Restore → только Data). Здесь восстанавливаются именно разделы и GPT.</p>
   </section>
 
   <!-- ШАГ 5 -->
   <section class="card step-panel" data-panel="5" hidden>
-    <div class="kicker">Шаг 5 из 6 · Запись системы</div>
-    <h1>Записываем iOS в телефон</h1>
-    <p class="lead">Телефон должен быть в OrangeFox (рекавери) и подключён по USB.
-    Сначала проверка: приложение сверит всё с телефоном и ничего не запишет.
-    Потом запись — около 5 минут, кабель не отключай.</p>
-    <div class="st-row">
-      <span class="st-dot" id="dotSu"></span>
-      <span class="st-text" id="rowSu">Подготовка телефона (su): не выполнена</span>
-      <button class="btn btn-small btn-ghost" id="btnSu">Выполнить</button>
+    <div class="kicker">Шаг 5 из 5 · Финиш</div>
+    <h1>Перезагрузка</h1>
+    <p class="lead">После прошивки Reboot System загрузит iOS (persistent boot уже в телефоне).
+    После восстановления — Android. Приложение только отдаёт команду перезагрузки кнопкой ниже.</p>
+    <div class="row">
+      <button class="btn btn-ghost" id="btnState">Проверить состояние разделов</button>
     </div>
-    <button class="btn btn-big" id="btnPlan">Сначала проверить (plan)</button>
-    <button class="btn btn-danger btn-big" id="btnWrite" disabled>Записать систему в раздел</button>
-    <button class="btn btn-next" id="btnNext5" hidden>Дальше: первый запуск →</button>
-    <details class="adv">
-      <summary>Для продвинутых: параметры раздела (уже настроены)</summary>
-      <div class="grid-form">
-        <label class="field"><span>lun</span><input id="djLun" value="0" spellcheck="false"></label>
-        <label class="field"><span>partition</span><input id="djPart" value="33" spellcheck="false"></label>
-        <label class="field"><span>first</span><input id="djFirst" value="9013248" spellcheck="false"></label>
-        <label class="field"><span>last</span><input id="djLast" value="15304698" spellcheck="false"></label>
-        <label class="field wide"><span>type GUID</span><input id="djType" value="7c3457ef-0000-11aa-aa11-00306543ecac" spellcheck="false"></label>
-        <label class="field wide"><span>unique GUID</span><input id="djUnique" value="4a311851-f8e0-4e0d-8875-8c9e3b88ad68" spellcheck="false"></label>
-        <label class="field wide"><span>node</span><input id="djNode" value="/dev/block/sda33" spellcheck="false"></label>
-      </div>
-      <div class="row"><button class="btn btn-small btn-ghost" id="btnJson">Сохранить параметры (darwin.json)</button></div>
-    </details>
+    <button class="btn btn-big" id="btnRebootSystem">Reboot System</button>
+    <button class="btn btn-next" id="btnRebootRecovery2">Reboot Recovery (остаться в OrangeFox)</button>
+    <p class="hint">Если телефон уходит не туда или снова падает в recovery — открой журнал приложения выше,
+    там видны фазы и последняя команда; пришли последние строки или recovery.log.</p>
   </section>
 
-  <!-- ШАГ 6 -->
-  <section class="card step-panel" data-panel="6" hidden>
-    <div class="kicker">Шаг 6 из 6 · Первый запуск</div>
-    <h1>Запускаем iOS 27</h1>
-    <p class="lead">Телефон подключён по USB. Приложение само переведёт его в режим загрузки,
-    зальёт систему в память и запустит. По окончании сессии телефон вернётся в Android сам.</p>
-    <div class="group-label">Сессия продлится</div>
-    <label class="choice-card">
-      <input type="radio" name="sess" value="900" checked>
-      <span><b>15 минут</b><small>Обычный вариант — попробовать и посмотреть.</small></span>
-    </label>
-    <label class="choice-card">
-      <input type="radio" name="sess" value="3600">
-      <span><b>1 час</b><small>Осмотреться обстоятельно.</small></span>
-    </label>
-    <label class="choice-card">
-      <input type="radio" name="sess" value="0">
-      <span><b>Без таймера</b><small>Пока не остановишь кнопкой ниже. Телефон держи на кабеле и следи за нагревом.</small></span>
-    </label>
-    <div class="toggles">
-      <label class="check inline"><input type="checkbox" id="runGpu" checked><span>Графика (Metal)</span></label>
-      <label class="check inline"><input type="checkbox" id="runSound" checked><span>Звук</span></label>
-      <label class="check inline"><input type="checkbox" id="runTone"><span>Тестовый звук при загрузке</span></label>
-    </div>
-    <button class="btn btn-big" id="btnRun">Запустить iOS 27</button>
-    <button class="btn btn-danger-ghost" id="btnStop">Остановить сессию и вернуть Android</button>
-    <p class="hint">iOS работает только пока идёт сессия: ноутбук нужен при каждом запуске, но настройки и файлы iOS хранятся в телефоне и не пропадают. Зависло — удерживай кнопку питания ~15 секунд.</p>
-  </section>
-
-  <div class="wiz-nav">
+<div class="wiz-nav">
     <button class="btn btn-back" id="btnBack" disabled>← Назад</button>
     <span class="wiz-stepname" id="wizStepName">Шаг 1 · Подготовка</span>
   </div>
@@ -430,8 +387,8 @@ details.adv summary::-webkit-details-marker { display: none; }
 
 <script>
 /* app logic (inline, single-file) */
-/* mi9t-hackios — мастер для новичков: один шаг — одна задача — одна кнопка.
-   Браузер без Tauri: демо-режим (имитация логов). В приложении: команды уходят в Rust run_shell. */
+/* mi9t-hackios — ПК-установщик готового архива: НЕ собирает iOS.
+   Браузер без Tauri: демо-режим (имитация логов). В приложении: команды уходят в Rust run_shell/run_shell_capture. */
 (function () {
   "use strict";
   const $ = (s) => document.querySelector(s);
@@ -442,11 +399,12 @@ details.adv summary::-webkit-details-marker { display: none; }
 
   const logEl = $("#log");
   const barWrap = $("#progressWrap"), bar = $("#progressBar"), barLabel = $("#progressLabel");
-  const STEP_NAMES = ["Подготовка", "Телефон", "Сборка", "Раздел на телефоне", "Запись системы", "Первый запуск"];
+  const STEP_NAMES = ["Подготовка", "Архив и бэкап", "Прошивка с ПК", "Восстановление", "Финиш"];
   let busy = false, currentStep = 1, logPulse = 0;
+  let PKG_CACHE = "";
 
   let doneSet = new Set();
-  let flags = { adb: false, fw: false, recon: false, gptbuild: false, plan: false, su: false };
+  let flags = { adb: false, pkg: false, backup: false, planFlash: false, planRestore: false };
   try {
     doneSet = new Set(JSON.parse(localStorage.getItem("mi9t.done") || "[]"));
     Object.assign(flags, JSON.parse(localStorage.getItem("mi9t.flags") || "{}"));
@@ -490,13 +448,13 @@ details.adv summary::-webkit-details-marker { display: none; }
     $("#btnBack").disabled = currentStep === 1;
   }
   function gotoStep(n) {
-    currentStep = Math.min(6, Math.max(1, n));
+    currentStep = Math.min(5, Math.max(1, n));
     $$(".step-panel").forEach((p) => { p.hidden = +p.dataset.panel !== currentStep; });
     refreshSegments();
     $(".wizard").scrollTop = 0;
   }
   $("#btnBack").addEventListener("click", () => gotoStep(currentStep - 1));
-  [1, 2, 3, 4, 5].forEach((n) => {
+  [1, 2, 3, 4].forEach((n) => {
     const b = $("#btnNext" + n);
     if (b) b.addEventListener("click", () => gotoStep(n + 1));
   });
@@ -506,14 +464,12 @@ details.adv summary::-webkit-details-marker { display: none; }
     if (nx) nx.hidden = false;
   }
   function applyGates() {
-    $("#btnFw").disabled = !flags.adb;
-    $("#btnGptBuild").disabled = !flags.recon;
-    $("#btnGptWrite").disabled = !flags.gptbuild;
-    $("#btnWrite").disabled = !flags.plan;
-    if (flags.adb) { $("#dotAdb").classList.add("on"); $("#rowAdb").innerHTML = "Телефон: <b>подключён и виден</b>"; }
-    if (flags.fw) { $("#dotFw").classList.add("on"); $("#rowFw").innerHTML = "Файлы железа: <b>стянуты с телефона</b>"; }
-    if (flags.su) { $("#dotSu").classList.add("on"); $("#rowSu").innerHTML = "Подготовка телефона: <b>выполнена</b>"; }
-    [1, 2, 3, 4, 5].forEach((n) => { if (doneSet.has(n)) { const nx = $("#btnNext" + n); if (nx) nx.hidden = false; } });
+    $("#btnFlash").disabled = !flags.planFlash;
+    $("#btnRestore").disabled = !flags.planRestore;
+    if (flags.adb) { $("#dotAdb").classList.add("on"); $("#rowAdb").innerHTML = "Телефон: <b>виден (adb/fastboot)</b>"; }
+    if (flags.pkg) { $("#dotPkg").classList.add("on"); $("#rowPkg").innerHTML = "Архив: <b>проверен</b>"; }
+    if (flags.backup) { $("#dotBackup").classList.add("on"); $("#rowBackup").innerHTML = "Бэкапы разделов: <b>сняты (latest обновлён)</b>"; }
+    [1, 2, 3, 4].forEach((n) => { if (doneSet.has(n)) { const nx = $("#btnNext" + n); if (nx) nx.hidden = false; } });
   }
 
   // ---------- confirm ----------
@@ -530,20 +486,21 @@ details.adv summary::-webkit-details-marker { display: none; }
   // ---------- runner ----------
   if (!DEMO) T.event.listen("log", (e) => logLine(String(e.payload)));
   const DEMO_LOGS = {
-    env: ["[demo] зависимости установлены", "[demo] скачиваю ядро проекта и описание телефона", "[demo] ставлю theos и SDK Apple", "[demo] качаю прошивку iOS 27.2 с серверов Apple (~10 ГБ)…", "[demo] прошивка распакована", "Готово: компьютер подготовлен."],
-    fw: ["[demo] телефон найден по adb", "[demo] стягиваю файлы графики и тача с телефона…", "[demo] все 6 файлов на месте"],
-    build: ["[demo] скачиваю готовые ядро, загрузчик и графику из релиза", "[demo] собираю образы из твоего IPSW…", "[demo] flashboot.apfs готов", "[demo] system27-full.apfs готов (5.6 ГБ)"],
-    recon: ["[demo] читаю карту разделов телефона (только чтение)", "cust (31): 1524224..1786367 — его не трогаем", "userdata (32): 1786368..15304698 — станет короче", "[demo] место для раздела darwin свободно"],
-    gptbuild: ["32 userdata: новый конец 9013247 (27.6 ГиБ)", "33 darwin: 9013248..15304698 (24 ГиБ)", "GPT-NEW-OK — новая карта готова, в телефон ещё не записана"],
-    plan: ["[demo] проверяю телефон: раздел, адреса, контрольные суммы…", "Всё совпало: можно записывать."],
-    write: ["[demo] записываю систему в раздел телефона (~5 минут)…", "[demo] перечитываю и сверяю контрольную сумму…", "OK: система записана."],
-    run: ["[demo] перевожу телефон в режим загрузки…", "[demo] загружаю систему в память телефона…", "[demo] iOS 27 запущена. В настоящем приложении здесь течёт живой журнал загрузки."],
+    adb: ["[demo] adb: телефон найден (recovery)", "[demo] устройство: davinci"],
+    pkgcheck: ["[demo] распаковываю архив…", "[demo] boot.img: OK", "[demo] system.apfs: OK", "[demo] gpt-head-new.bin: OK", "PACKAGE_OK"],
+    backup: ["[demo] снимаю GPT и ключевые разделы с телефона…", "[demo] boot.img, recovery.img, dtbo.img, vbmeta.img сохранены", "[demo] sha256sums.txt записан, latest обновлён"],
+    planflash: ["[demo] проверяю пакет, бэкапы и текущую GPT…", "[demo] GPT: стоковая — разметку применю при прошивке", "OK: план прошивки готов."],
+    flash: ["[demo] заливаю файлы пакета в /data/media/0/hackios-pc…", "[demo] применяю разметку GPT (33 записи) и перезагружаю recovery…", "[demo] записываю boot.img…", "[demo] записываю system.apfs в darwin (несколько минут)…", "[demo] сверяю хеши после записи…", "OK: iOS прошита с ПК. Дальше — Reboot System."],
+    cleanup: ["[demo] fastboot erase userdata…", "[demo] пересоздаю userdata в recovery (make_f2fs)…", "[demo] /data смонтирован, ~28G"],
+    planrestore: ["[demo] проверяю набор бэкапов и текущую GPT…", "[demo] стоковый boot: из архива (stock-boot.img)"],
+    restore: ["[demo] заливаю образы восстановления в телефон…", "[demo] восстанавливаю boot/dtbo/vbmeta…", "[demo] возвращаю стоковую GPT и перезагружаю recovery…", "[demo] форматирую userdata на полный размер…", "OK: Android восстановлен. Дальше — Reboot System."],
+    state: ["[demo] sda32 (userdata): 28907520", "[demo] sda33 (darwin): 25165804", "[demo] /data: ~28G"],
   };
   function fakeRun(lines) {
     return new Promise((res) => {
       let i = 0;
       const tick = () => {
-        if (i < lines.length) { logLine(lines[i], lines[i].startsWith("[demo]") ? "" : "ln-ok"); i++; setTimeout(tick, 380); }
+        if (i < lines.length) { logLine(lines[i], lines[i].startsWith("[demo]") ? "" : "ln-ok"); i++; setTimeout(tick, 340); }
         else res(true);
       };
       tick();
@@ -555,7 +512,7 @@ details.adv summary::-webkit-details-marker { display: none; }
     busy = true;
     barWrap.hidden = false; bar.classList.remove("done"); bar.style.width = "35%";
     barLabel.textContent = label || "работает…";
-    $$(".btn").forEach((b) => { if (b.id !== "btnStop") b.disabled = true; });
+    $$(".btn").forEach((b) => { b.disabled = true; });
     let ok = false;
     try {
       if (DEMO) {
@@ -575,82 +532,43 @@ details.adv summary::-webkit-details-marker { display: none; }
     else { openLogOnError(); barLabel.textContent = "ошибка — см. журнал"; }
     return ok;
   }
+  async function cap(script) {
+    if (DEMO) return "";
+    try { return String(await T.core.invoke("run_shell_capture", { script })); }
+    catch (e) { return ""; }
+  }
+  function logOut(out) {
+    String(out || "").split("\n").forEach((l) => { if (l.trim()) logLine(l.trim()); });
+  }
 
-  // ---------- helpers: paths & shell builders ----------
-  const repo = () => ($("#repoPath").value.trim() || "~/mi9t-hackios");
-  const K = () => repo() + "/work/hakios-xnu-kernel-davinci";
-
-  const GPT_BUILD_PY = String.raw`
-import struct, uuid, binascii, os
-BS=4096; LAST=15304703; NENT=33
-def P(p): return os.path.expanduser(p)
-h=open(P('~/gpt-head.bin'),'rb').read()
-t=open(P('~/gpt-tail.bin'),'rb').read()
-assert len(h)==6*BS and len(t)==5*BS
-hdr=bytearray(h[BS:2*BS]); assert hdr[:8]==b'EFI PART'
-hs=struct.unpack_from('<I',hdr,12)[0]
-my,alt=struct.unpack_from('<QQ',hdr,24)
-fu,lu=struct.unpack_from('<QQ',hdr,40)
-elba,nent,esz=struct.unpack_from('<QII',hdr,72)
-print('primary: MyLBA',my,'Alt',alt,'FirstUsable',fu,'LastUsable',lu,'entriesLBA',elba,'num',nent,'size',esz)
-assert (my,alt,elba,nent,esz,fu)==(1,LAST,2,32,128,6)
-assert h[3*BS:6*BS]==bytes(3*BS), 'LBA3-5 NOT EMPTY - abort'
-bh_off=None
-for i in range(5):
-    if t[i*BS:i*BS+8]==b'EFI PART': bh_off=i*BS
-assert bh_off is not None
-bh=bytearray(t[bh_off:bh_off+BS])
-b_my,b_alt=struct.unpack_from('<QQ',bh,24)
-b_ents=struct.unpack_from('<Q',bh,72)[0]
-assert (b_my,b_alt)==(LAST,1)
-old_ent_blk=b_ents-15304699
-assert t[old_ent_blk*BS:(old_ent_blk+1)*BS]==h[2*BS:3*BS], 'backup!=primary entries'
-for i in range(5):
-    if i not in (old_ent_blk, bh_off//BS):
-        assert t[i*BS:(i+1)*BS]==bytes(BS), 'tail block not empty'
-def name(e): return e[56:128].decode('utf-16-le','ignore').rstrip('\0')
-ents=[bytearray(h[2*BS+i*128:2*BS+(i+1)*128]) for i in range(nent)]
-assert name(ents[30])=='cust' and name(ents[31])=='userdata'
-assert struct.unpack_from('<QQ',ents[30],32)==(1524224,1786367)
-assert struct.unpack_from('<Q',ents[31],32)[0]==1786368
-struct.pack_into('<Q',ents[31],40,9013247)
-e=bytearray(128)
-e[0:16]=uuid.UUID('7c3457ef-0000-11aa-aa11-00306543ecac').bytes_le
-e[16:32]=uuid.UUID('4a311851-f8e0-4e0d-8875-8c9e3b88ad68').bytes_le
-struct.pack_into('<QQ',e,32,9013248,15304698)
-e[56:68]='darwin'.encode('utf-16-le')
-ents.append(e); assert len(ents)==33
-arr=b''.join(bytes(x) for x in ents).ljust(128*128,b'\0')
-ecrc=binascii.crc32(arr[:33*128])&0xffffffff
-nh=bytearray(hdr)
-struct.pack_into('<Q',nh,48,15304698); struct.pack_into('<I',nh,80,NENT); struct.pack_into('<I',nh,88,ecrc)
-struct.pack_into('<I',nh,16,0); struct.pack_into('<I',nh,16,binascii.crc32(bytes(nh[:hs]))&0xffffffff)
-nbh=bytearray(bh)
-struct.pack_into('<QQ',nbh,40,6,15304698); struct.pack_into('<Q',nbh,72,15304699)
-struct.pack_into('<II',nbh,80,NENT,128); struct.pack_into('<I',nbh,88,ecrc)
-struct.pack_into('<I',nbh,16,0); struct.pack_into('<I',nbh,16,binascii.crc32(bytes(nbh[:hs]))&0xffffffff)
-open(P('~/gpt-head-new.bin'),'wb').write(h[0:BS]+bytes(nh)+arr)
-open(P('~/gpt-tail-new.bin'),'wb').write(arr+bytes(nbh))
-for i in (30,31,32):
-    f,l=struct.unpack_from('<QQ',ents[i],32)
-    print(i+1, name(ents[i]), f, l, round((l-f+1)*4096/1073741824,2), 'GiB')
-print('GPT-NEW-OK')
-`.trim();
-
-  const GPT_PARSE_PY = String.raw`
-import struct, os
-d = open(os.path.expanduser('~/gpt-head.bin'),'rb').read()
-h = 4096
-assert d[h:h+8] == b'EFI PART', 'GPT header not found'
-e_lba, n, esz = struct.unpack_from('<QII', d, h+72)
-print('entries LBA', e_lba, 'count', n, 'entry size', esz)
-for i in range(n):
-    e = d[e_lba*4096+i*esz : e_lba*4096+(i+1)*esz]
-    if e[:16] == b'\0'*16: continue
-    first, last = struct.unpack_from('<QQ', e, 32)
-    nm = e[56:128].decode('utf-16-le', 'ignore').rstrip('\0')
-    print(i+1, 'first='+str(first), 'last='+str(last), 'name='+nm)
-`.trim();
+  // ---------- helpers: paths & shell ----------
+  function sq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+  function shPath(p) {
+    p = String(p || "").trim();
+    if (p === "~") return "\"$HOME\"";
+    if (p.startsWith("~/")) return "\"$HOME/" + p.slice(2).replace(/"/g, '\\"') + "\"";
+    return sq(p);
+  }
+  const repo = () => (($("#repoPath") || {}).value || "~/mi9t-hackios").trim() || "~/mi9t-hackios";
+  const rawPkg = () => $("#pkgPath").value.trim();
+  function unpackDirFor(p) {
+    if (/\.zip$/i.test(p)) return p.replace(/\.zip$/i, ".unpacked");
+    if (/\.tar(\..*)?$/i.test(p)) return p + ".unpacked";
+    return p;
+  }
+  function pkgDir() { return PKG_CACHE || unpackDirFor(rawPkg()); }
+  function resolvePkgShell() {
+    return "PKG=" + shPath(pkgDir()) + "; if [ ! -f \"$PKG/boot.img\" ]; then F=$(find \"$PKG\" -maxdepth 3 -name boot.img -print -quit 2>/dev/null); [ -n \"$F\" ] && PKG=$(dirname \"$F\"); fi; test -s \"$PKG/boot.img\" && test -s \"$PKG/system.apfs\"";
+  }
+  const backupRoot = () => $("#backupPath").value.trim() || (repo() + "/work/backups");
+  const latestSet = () => backupRoot().replace(/\/$/, "") + "/latest";
+  const restoreSet = () => $("#restorePath").value.trim() || latestSet();
+  function waitRecoveryShell() {
+    return "for i in $(seq 1 25); do adb devices | grep -q recovery && break; sleep 1; done; adb devices";
+  }
+  async function phoneCap(cmd) {
+    return await cap("adb shell " + sq(cmd));
+  }
 
   // ---------- platform / connection ----------
   async function initPlatform() {
@@ -666,8 +584,6 @@ for i in range(n):
     $("#connChip").classList.toggle("on", on);
     $("#connText").textContent = text;
   }
-
-  // ---------- Windows: автопостановка WSL2 одной кнопкой ----------
   async function initWindowsWsl() {
     const isWin = /Win/i.test(navigator.userAgent + " " + (navigator.platform || ""))
       || $("#platformChip").textContent.includes("Windows");
@@ -700,7 +616,7 @@ for i in range(n):
         if (out.trim()) logLine(out.trim(), "");
       }
       await T.core.invoke("run_native", { script: "start \"\" wsl -d Ubuntu" });
-      logLine("Открылось окно Ubuntu: придумай пароль пользователя Linux (вводимые символы не отображаются — это нормально) и нажми Enter. Потом вернись сюда и жми большую кнопку ниже.", "ln-ok");
+      logLine("Открылось окно Ubuntu: придумай пароль пользователя Linux (вводимые символы не отображаются — это нормально) и нажми Enter. Потом вернись сюда и проверь телефон.", "ln-ok");
       $("#dotWsl").classList.add("on");
       $("#wslStatus").innerHTML = "WSL: <b>Ubuntu установлена</b>";
     } catch (e) {
@@ -708,153 +624,483 @@ for i in range(n):
     }
   });
 
-  // ---------- wiring ----------
-  $("#btnEnv").addEventListener("click", async () => {
-    if (await runShell("cd " + repo() + " && ./scripts/install.sh --skip-build", "подготовка компьютера", "env")) markDone(1);
-  });
-
-  $("#btnAdbCheck").addEventListener("click", async () => {
+  // ---------- телефон ----------
+  async function checkAdb() {
     if (DEMO) {
       flags.adb = true; save(); applyGates();
       setConn(true, "телефон: подключён");
-      logLine("[demo] adb: телефон найден, можно стягивать файлы", "ln-ok");
+      logLine("[demo] adb: телефон найден, можно проверять архив и снимать бэкапы", "ln-ok");
+      markDone(1);
+      return true;
+    }
+    logLine("$ adb devices; fastboot devices; adb shell getprop ro.product.device", "ln-cmd");
+    const out = await cap("adb devices; fastboot devices; adb shell getprop ro.product.device 2>/dev/null; adb shell getprop ro.boot.slot_suffix 2>/dev/null");
+    logOut(out);
+    const lines = out.split("\n").map((l) => l.trim()).filter(Boolean);
+    const hasAdb = lines.some((l) => /\t(device|recovery)$/.test(l));
+    const hasFb = lines.some((l) => /\tfastboot$/.test(l));
+    const isDavinci = lines.some((l) => l === "davinci") || hasFb;
+    if ((hasAdb || hasFb) && isDavinci) {
+      flags.adb = true; save(); applyGates();
+      setConn(true, hasFb && !hasAdb ? "телефон: fastboot" : "телефон: подключён");
+      logLine("OK: телефон виден. Дальше проверка архива — кнопка на шаге 2.", "ln-ok");
+      markDone(1);
+      return true;
+    }
+    setConn(false, "телефон: не виден");
+    logLine("Телефон не найден как davinci. В Android включи отладку по USB и разреши её на экране телефона, или оставь телефон в OrangeFox/fastboot. Затем нажми «Проверить телефон» ещё раз.", "ln-err");
+    openLogOnError();
+    return false;
+  }
+  $("#btnAdbCheck").addEventListener("click", checkAdb);
+
+  async function ensureRecovery() {
+    if (DEMO) return true;
+    const out = await cap("adb devices; fastboot devices");
+    if (/\trecovery$/.test(out)) return true;
+    if (/\tdevice$/.test(out)) {
+      return await runShell("adb reboot recovery; " + waitRecoveryShell(), "перезагрузка телефона в recovery", "pkgcheck");
+    }
+    if (/\tfastboot$/.test(out)) {
+      const ok = await runShell("fastboot reboot recovery; sleep 3; adb devices", "выход из fastboot в recovery", "pkgcheck");
+      if (!ok) logLine("Не смог сам войти в recovery из fastboot. Зажми Vol+ + Power до OrangeFox и нажми проверку ещё раз.", "ln-err");
+      return ok;
+    }
+    logLine("Телефон не виден по adb/fastboot. Подключи USB, в OrangeFox разреши отладку, если просит, и проверь телефон ещё раз.", "ln-err");
+    openLogOnError();
+    return false;
+  }
+  $("#btnRebootRecovery").addEventListener("click", async () => {
+    if (DEMO) { logLine("[demo] телефон перезагружается в recovery", "ln-ok"); return; }
+    runShell("adb reboot recovery; " + waitRecoveryShell(), "перезагрузка в recovery", "pkgcheck");
+  });
+  $("#btnRebootBootloader").addEventListener("click", async () => {
+    if (DEMO) { logLine("[demo] телефон уходит в fastboot", "ln-ok"); return; }
+    runShell("adb reboot bootloader; sleep 3; fastboot devices", "перезагрузка в fastboot", "pkgcheck");
+  });
+
+  // ---------- архив ----------
+  async function checkPackage() {
+    if (busy) { logLine("подожди: предыдущее действие ещё выполняется", "ln-err"); return false; }
+    if (DEMO) {
+      flags.pkg = true; save(); applyGates();
+      logLine("[demo] архив проверен: boot.img, system.apfs и GPT-файлы на месте, суммы совпали", "ln-ok");
+      return true;
+    }
+    const input = rawPkg();
+    if (!input) { logLine("сначала укажи PC-архив или папку пакета", "ln-err"); openLogOnError(); return false; }
+    const dir = unpackDirFor(input);
+    if (/\.zip$/i.test(input) || /\.tar(\..*)?$/i.test(input)) {
+      const extract = "rm -rf " + shPath(dir) + "; mkdir -p " + shPath(dir) + "; " +
+        (/\.zip$/i.test(input)
+          ? "unzip -o -q " + shPath(input) + " -d " + shPath(dir)
+          : "tar -xf " + shPath(input) + " -C " + shPath(dir));
+      if (!await runShell(extract, "распаковываю архив", "pkgcheck")) return false;
+    }
+    logLine("$ проверка пакета: sha256sum -c", "ln-cmd");
+    const out = await cap(resolvePkgShell() + " && cd \"$PKG\" && sha256sum -c sha256sums.txt && echo PACKAGE_OK=$PKG && ls -lh boot.img system.apfs");
+    logOut(out);
+    const m = out.match(/PACKAGE_OK=(.+)/);
+    if (!m) {
+      logLine("Архив не прошёл проверку. Нужен каталог HackiOS-davinci-pc или архив от make-pc-package.sh: boot.img, system.apfs, sha256sums.txt.", "ln-err");
+      openLogOnError();
+      return false;
+    }
+    PKG_CACHE = m[1].trim();
+    $("#pkgPath").value = PKG_CACHE;
+    flags.pkg = true; save(); applyGates();
+    logLine("OK: архив проверен. Собирать iOS приложение не будет — дальше бэкапы и прошивка готового пакета.", "ln-ok");
+    return true;
+  }
+  $("#btnPkgCheck").addEventListener("click", checkPackage);
+
+  async function pkgHash(name) {
+    const script = resolvePkgShell() + " && awk -v n=" + sq(name) + " '$2==n{print $1}' \"$PKG/sha256sums.txt\"";
+    const out = await cap(script);
+    const lines = out.split("\n").map((l) => l.trim()).filter(Boolean);
+    return lines.length ? lines[lines.length - 1] : "";
+  }
+
+  // ---------- бэкапы разделов ----------
+  async function backupPartitions() {
+    if (busy) { logLine("подожди: предыдущее действие ещё выполняется", "ln-err"); return false; }
+    if (DEMO) {
+      flags.backup = true; save(); applyGates();
+      logLine("[demo] бэкапы разделов сняты, latest обновлён", "ln-ok");
+      markDone(2);
+      return true;
+    }
+    if (!await ensureRecovery()) return false;
+    const parts = [
+      "ROOT=" + shPath(backupRoot()),
+      "TS=$(date +%Y%m%d-%H%M%S); SET=$ROOT/$TS; mkdir -p $SET",
+      "echo created=$(date -Iseconds) > $SET/info.txt",
+      "adb shell getprop ro.product.device >> $SET/info.txt 2>/dev/null || true",
+      "adb shell getprop ro.boot.slot_suffix >> $SET/info.txt 2>/dev/null || true",
+      "adb shell \"dd if=/dev/block/sda of=/tmp/hackios-gpt-head.bin bs=4096 count=6\" && adb pull /tmp/hackios-gpt-head.bin $SET/gpt-head.bin",
+      "adb shell \"dd if=/dev/block/sda of=/tmp/hackios-gpt-tail.bin bs=4096 skip=15304699 count=5\" && adb pull /tmp/hackios-gpt-tail.bin $SET/gpt-tail.bin",
+      "SLOT=$(adb shell getprop ro.boot.slot_suffix | tr -d '\\r')",
+      "for p in boot recovery dtbo vbmeta vbmeta_system vendor_boot; do SRC=''; for suf in $SLOT ''; do CAND=/dev/block/bootdevice/by-name/$p$suf; if adb shell \"test -b $CAND\"; then SRC=$CAND; break; fi; done; if [ -n \"$SRC\" ]; then echo \"$p=$SRC\" >> $SET/info.txt; echo \"backup $p <- $SRC\"; adb shell \"dd if=$SRC of=/tmp/hackios-$p.img bs=4M\" && adb pull /tmp/hackios-$p.img $SET/$p.img || echo \"WARN: $p не снялся\"; else echo \"skip $p (нет раздела)\"; fi; done",
+      "test -s $SET/boot.img && test -s $SET/gpt-head.bin && test -s $SET/gpt-tail.bin && (cd $SET && sha256sum gpt-head.bin gpt-tail.bin *.img > sha256sums.txt) && ln -sfn $SET $ROOT/latest && echo BACKUP_SET=$SET && ls -lh $SET && cat $SET/sha256sums.txt"
+    ].join("; ");
+    const ok = await runShell(parts, "снимаю бэкапы разделов", "backup");
+    if (ok) {
+      flags.backup = true; save(); applyGates(); markDone(2);
+      $("#restorePath").value = backupRoot().replace(/\/$/, "") + "/latest";
+    }
+    return ok;
+  }
+  $("#btnBackup").addEventListener("click", backupPartitions);
+
+  // ---------- GPT состояние ----------
+  async function gptStateFor(stockHead, stockTail, newHead, newTail) {
+    if (DEMO) return "new";
+    const script =
+      "STH=" + shPath(stockHead) + "; STT=" + shPath(stockTail) + "; " +
+      "NEWH=" + (newHead ? shPath(newHead) : "\"\"") + "; NEWT=" + (newTail ? shPath(newTail) : "\"\"") + "; " +
+      "if [ ! -s $STH ] || [ ! -s $STT ]; then echo GPT_STATE=none; exit 0; fi; " +
+      "D=$(mktemp -d); adb shell \"dd if=/dev/block/sda of=/tmp/hackios-cur-head.bin bs=4096 count=6\" >/dev/null && adb shell \"dd if=/dev/block/sda of=/tmp/hackios-cur-tail.bin bs=4096 skip=15304699 count=5\" >/dev/null && " +
+      "adb pull /tmp/hackios-cur-head.bin $D/cur-head.bin >/dev/null 2>&1 && adb pull /tmp/hackios-cur-tail.bin $D/cur-tail.bin >/dev/null 2>&1; " +
+      "CURH=$(sha256sum $D/cur-head.bin 2>/dev/null | cut -d' ' -f1); CURT=$(sha256sum $D/cur-tail.bin 2>/dev/null | cut -d' ' -f1); " +
+      "STH_HASH=$(sha256sum $STH | cut -d' ' -f1); STT_HASH=$(sha256sum $STT | cut -d' ' -f1); " +
+      "if [ \"$CURH\" = \"$STH_HASH\" ] && [ \"$CURT\" = \"$STT_HASH\" ]; then echo GPT_STATE=stock; " +
+      "elif [ -n \"$NEWH\" ] && [ -s $NEWH ] && [ \"$CURH\" = \"$(sha256sum $NEWH | cut -d' ' -f1)\" ] && [ \"$CURT\" = \"$(sha256sum $NEWT | cut -d' ' -f1)\" ]; then echo GPT_STATE=new; " +
+      "else echo GPT_STATE=unknown; fi";
+    const out = await cap(script);
+    const m = out.match(/GPT_STATE=(\w+)/);
+    return m ? m[1] : "unknown";
+  }
+  async function pkgGptState() {
+    if (DEMO) return "new";
+    const dir = pkgDir();
+    return await gptStateFor(dir + "/gpt-head.bin", dir + "/gpt-tail.bin", dir + "/gpt-head-new.bin", dir + "/gpt-tail-new.bin");
+  }
+
+  // ---------- данные / очистка userdata ----------
+  async function dataMountOk() {
+    if (DEMO) return true;
+    const out = await phoneCap("df -h /data; mount | grep ' /data '");
+    logOut(out);
+    const lines = out.split("\n").map((l) => l.trim());
+    const dfLine = lines.find((l) => /\/data\s*$/.test(l));
+    if (!dfLine || /^rootfs\b/.test(dfLine)) return false;
+    return /(sda32|dm-)/.test(out);
+  }
+  async function cleanupUserdata() {
+    if (DEMO) return await runShell("true", "очистка userdata", "cleanup");
+    const step1 = "adb reboot bootloader; sleep 4; fastboot devices; fastboot erase userdata; fastboot reboot recovery || true; " + waitRecoveryShell();
+    if (!await runShell(step1, "очищаю userdata через fastboot erase", "cleanup")) return false;
+    const phoneCmd = "umount /sdcard 2>/dev/null; umount /data 2>/dev/null; dmsetup remove dm-5 2>/dev/null; dmctl delete dm-5 2>/dev/null; /system/bin/make_f2fs /dev/block/sda32 && mkdir -p /data/media/0 && mount -t f2fs /dev/block/sda32 /data && df -h /data";
+    return await runShell("adb shell " + sq(phoneCmd), "пересоздаю userdata в recovery", "cleanup");
+  }
+  async function pushPkgToData() {
+    const script = resolvePkgShell() +
+      " && adb shell \"mkdir -p /data/media/0/hackios-pc\"" +
+      " && adb push $PKG/boot.img /data/media/0/hackios-pc/boot.img" +
+      " && adb push $PKG/system.apfs /data/media/0/hackios-pc/system.apfs" +
+      " && adb shell \"ls -lh /data/media/0/hackios-pc/\"";
+    return await runShell(script, "заливаю файлы пакета в телефон", "flash");
+  }
+  async function verifyPhonePkg() {
+    if (DEMO) return true;
+    const expBoot = await pkgHash("boot.img");
+    const expSys = await pkgHash("system.apfs");
+    const out = await phoneCap("sha256sum /data/media/0/hackios-pc/boot.img /data/media/0/hackios-pc/system.apfs");
+    logOut(out);
+    const get = (name) => {
+      const line = out.split("\n").find((l) => l.includes(name));
+      return line ? line.trim().split(/\s+/)[0] : "";
+    };
+    const okBoot = expBoot && get("boot.img") === expBoot;
+    const okSys = expSys && get("system.apfs") === expSys;
+    if (!okBoot || !okSys) {
+      logLine("Контрольные суммы файлов в телефоне не совпали с пакетом (boot: " + (okBoot ? "ok" : "FAIL") + ", system: " + (okSys ? "ok" : "FAIL") + ").", "ln-err");
+      openLogOnError();
+    }
+    return !!(okBoot && okSys);
+  }
+  async function applyGptNew() {
+    const phoneCmd = "umount /data 2>/dev/null; umount /sdcard 2>/dev/null; if mount | grep -q sda32; then echo DATA_STILL_MOUNTED; exit 9; fi; dd if=/tmp/hackios-gpt-head-new.bin of=/dev/block/sda bs=4096 count=6 && dd if=/tmp/hackios-gpt-tail-new.bin of=/dev/block/sda bs=4096 seek=15304699 count=5 && sync && echo GPT_APPLIED";
+    const script = resolvePkgShell() +
+      " && adb push $PKG/gpt-head-new.bin /tmp/hackios-gpt-head-new.bin" +
+      " && adb push $PKG/gpt-tail-new.bin /tmp/hackios-gpt-tail-new.bin" +
+      " && adb shell " + sq(phoneCmd) +
+      " && adb reboot recovery; " + waitRecoveryShell();
+    return await runShell(script, "применяю разметку GPT (33 записи)", "flash");
+  }
+  async function flashBootSystem() {
+    if (DEMO) return await runShell("true", "запись boot и system", "flash");
+    const slot = (await cap("adb shell getprop ro.boot.slot_suffix")).trim().split("\n").filter(Boolean).pop() || "";
+    let bp = "/dev/block/bootdevice/by-name/boot" + slot;
+    const testOut = await cap("adb shell \"test -b " + bp + " && echo OK\"");
+    if (!/OK/.test(testOut)) bp = "/dev/block/bootdevice/by-name/boot";
+    const script =
+      "adb shell " + sq("dd if=/data/media/0/hackios-pc/boot.img of=" + bp + " bs=4M") +
+      " && adb shell " + sq("dd if=/data/media/0/hackios-pc/system.apfs of=/dev/block/bootdevice/by-name/darwin bs=4M") +
+      " && adb shell sync && echo FLASH_DD_DONE";
+    if (!await runShell(script, "записываю boot и system в телефон", "flash")) return false;
+    const expBoot = await pkgHash("boot.img");
+    const expSys = await pkgHash("system.apfs");
+    const vBoot = await phoneCap("head -c $(stat -c %s /data/media/0/hackios-pc/boot.img) " + bp + " | sha256sum");
+    const vSys = await phoneCap("head -c $(stat -c %s /data/media/0/hackios-pc/system.apfs) /dev/block/bootdevice/by-name/darwin | sha256sum");
+    logOut(vBoot); logOut(vSys);
+    const okBoot = expBoot && vBoot.trim().split(/\s+/)[0] === expBoot;
+    const okSys = expSys && vSys.trim().split(/\s+/)[0] === expSys;
+    if (!okBoot || !okSys) {
+      logLine("Верификация после записи не сошлась (boot: " + (okBoot ? "ok" : "FAIL") + ", system: " + (okSys ? "ok" : "FAIL") + ").", "ln-err");
+      openLogOnError();
+      return false;
+    }
+    return true;
+  }
+
+  // ---------- прошивка с ПК ----------
+  async function planFlash() {
+    if (busy) { logLine("подожди: предыдущее действие ещё выполняется", "ln-err"); return false; }
+    if (DEMO) {
+      flags.planFlash = true; save(); applyGates();
+      logLine("[demo] план прошивки готов: пакет, бэкапы и GPT проверены", "ln-ok");
+      return true;
+    }
+    if (!flags.pkg && !await checkPackage()) return false;
+    if (!await ensureRecovery()) return false;
+    const latest = latestSet();
+    const backs = await cap("test -s " + shPath(latest + "/boot.img") + " && test -s " + shPath(latest + "/gpt-head.bin") + " && test -s " + shPath(latest + "/gpt-tail.bin") + " && echo BACKUP_OK");
+    if (!/BACKUP_OK/.test(backs)) {
+      logLine("Сначала снимите бэкапы разделов на шаге 2 (нужны boot.img и GPT в " + latest + ").", "ln-err");
+      openLogOnError();
+      return false;
+    }
+    flags.backup = true;
+    const state = await pkgGptState();
+    logLine("Текущая GPT по пакету: " + state);
+    const parts = await phoneCap("cat /proc/partitions | grep -E 'sda32|sda33'; ls -l /dev/block/bootdevice/by-name/darwin 2>/dev/null || true");
+    logOut(parts);
+    if (state === "unknown") {
+      logLine("Текущая GPT не совпадает ни со стоковой, ни с новой из пакета — прошивка остановлена без записей. Приведи таблицу по docs/BUILD-27.md/RESTORE.md или пересобери пакет с актуальными дампами GPT.", "ln-err");
+      openLogOnError();
+      flags.planFlash = false; save(); applyGates();
+      return false;
+    }
+    if (state === "none" && !/sda33/.test(parts)) {
+      logLine("В пакете нет разметки GPT, а раздела darwin на телефоне нет. Пересобери пакет с дампами GPT (make-pc-package.sh) или создай раздел по гайду.", "ln-err");
+      openLogOnError();
+      flags.planFlash = false; save(); applyGates();
+      return false;
+    }
+    flags.planFlash = true; save(); applyGates();
+    logLine("OK: план прошивки готов. Теперь можно жать «Прошить всё с ПК».", "ln-ok");
+    return true;
+  }
+  $("#btnPlanFlash").addEventListener("click", planFlash);
+
+  async function flashAll() {
+    if (busy) { logLine("подожди: предыдущее действие ещё выполняется", "ln-err"); return; }
+    const okConfirm = await confirmAction("Прошить iOS из готового архива с ПК?",
+      "Приложение применит разметку GPT (если нужно), при необходимости очистит userdata, запишет boot и system.apfs и сверит хеши. Данные Android на userdata будут стёрты. Бэкапы разделов с шага 2 должны лежать в: " + backupRoot());
+    if (!okConfirm) return;
+    if (DEMO) {
+      if (await runShell("true", "прошивка с ПК", "flash")) markDone(3);
       return;
     }
-    logLine("$ adb devices; adb shell id", "ln-cmd");
-    try {
-      const out = String(await T.core.invoke("run_shell_capture", { script: "adb devices; adb shell id 2>&1 | head -2" }));
-      logLine(out.trim());
-      const lines = out.split("\n").filter(Boolean);
-      const ok = lines.some((l) => /\t(device|recovery)$/.test(l.trim()));
-      if (ok) {
-        flags.adb = true; save(); applyGates();
-        setConn(true, "телефон: подключён");
-        logLine("OK: телефон виден. Теперь нажми большую кнопку ниже.", "ln-ok");
-      } else {
-        setConn(false, "телефон: не виден");
-        logLine("Телефон не найден в нужном состоянии. В Android включи отладку по USB и разреши её на экране телефона, или оставь телефон в OrangeFox. Затем нажми «Проверить» ещё раз.", "ln-err");
+    if (!flags.planFlash && !await planFlash()) return;
+    if (!await ensureRecovery()) return;
+
+    const allowFormat = $("#chkFlashFormatUserdata").checked;
+    let dataOk = await dataMountOk();
+    if (dataOk) {
+      dataOk = await pushPkgToData();
+      if (dataOk) dataOk = await verifyPhonePkg();
+    }
+    if (!dataOk) {
+      if (!allowFormat) {
+        logLine("Не могу залить пакет в /data, а автоматическая очистка userdata запрещена галочкой. Включи её или почини /data вручную по архивному fallback в docs/BUILD-27.md (шаг 6.5).", "ln-err");
         openLogOnError();
+        return;
       }
-    } catch (e) { logLine("ошибка: " + e, "ln-err"); openLogOnError(); }
-  });
-
-  $("#btnFw").addEventListener("click", async () => {
-    const script =
-      "FW=" + K() + "/firmware/davinci/fw; mkdir -p $FW; " +
-      "for f in a630_sqe.fw a618_gmu.bin a615_zap.mdt a615_zap.b00 a615_zap.b01 a615_zap.b02; do adb exec-out cat /vendor/firmware/$f > $FW/$f; done; ls -lh $FW";
-    if (await runShell(script, "стягиваю файлы с телефона", "fw")) {
-      flags.fw = true; save(); applyGates(); markDone(2);
+      logLine("Файлы пакета в /data недоступны или не читаются — запускаю архивную очистку userdata.");
+      if (!await cleanupUserdata()) return;
+      if (!await ensureRecovery()) return;
+      if (!await pushPkgToData()) return;
     }
-  });
 
-  $("#btnXblDump").addEventListener("click", () =>
-    runShell('adb shell "dd if=/dev/block/bootdevice/by-name/xbl of=/tmp/xbl.img" && adb pull /tmp/xbl.img ~/xbl.img && ls -lh ~/xbl.img',
-      "снимаю xbl с телефона", "fw"));
-
-  $("#btnUefi").addEventListener("click", async () => {
-    const x = $("#xblPath").value.trim();
-    if (!DEMO && !x) { logLine("сначала укажи папку EXTRACT", "ln-err"); openLogOnError(); return; }
-    if (await runShell("cd " + repo() + " && XBL_EXTRACT=" + (x || "~/xbl-extract") + " ./scripts/install.sh", "собираю UEFI", "build")) markDone(2);
-  });
-
-  $("#btnBuild").addEventListener("click", async () => {
-    const mode = (document.querySelector('input[name="buildmode"]:checked') || {}).value || "prebuilt";
-    const jb = $("#buildJb") && $("#buildJb").checked ? " --jb" : "";
-    const script = "cd " + repo() + " && ./scripts/install.sh" + (mode === "prebuilt" ? " --prebuilt" : "") + jb;
-    if (await runShell(script, "сборка iOS", "build")) markDone(3);
-  });
-
-  $("#btnGptRecon").addEventListener("click", async () => {
-    const script =
-      'adb shell "dd if=/dev/block/sda of=/tmp/gpt-head.bin bs=4096 count=6; dd if=/dev/block/sda of=/tmp/gpt-tail.bin bs=4096 skip=15304699 count=5" && ' +
-      "adb pull /tmp/gpt-head.bin ~/gpt-head.bin && adb pull /tmp/gpt-tail.bin ~/gpt-tail.bin && " +
-      "python3 - <<'PYEOF'\n" + GPT_PARSE_PY + "\nPYEOF";
-    if (await runShell(script, "читаю карту разделов", "recon")) { flags.recon = true; save(); applyGates(); }
-  });
-
-  $("#btnGptBuild").addEventListener("click", async () => {
-    const script = "cat > ~/fixgpt.py <<'PYEOF'\n" + GPT_BUILD_PY + "\nPYEOF\npython3 ~/fixgpt.py";
-    if (await runShell(script, "готовлю новую карту разделов (пока только на компьютере)", "gptbuild")) { flags.gptbuild = true; save(); applyGates(); }
-  });
-
-  $("#btnGptWrite").addEventListener("click", async () => {
-    const ok = await confirmAction("Записать новую карту в телефон?",
-      "Android станет короче, появится раздел darwin. Данные переформатируются следующим шагом в OrangeFox — бэкап должен лежать на флешке или ноутбуке. Телефон перезагрузится в recovery.");
-    if (!ok) return;
-    const script =
-      "adb push ~/gpt-head-new.bin /tmp/gpt-head-new.bin && adb push ~/gpt-tail-new.bin /tmp/gpt-tail-new.bin && " +
-      'adb shell "umount /data; umount /sdcard" && ' +
-      'adb shell "dd if=/tmp/gpt-head-new.bin of=/dev/block/sda bs=4096 count=6" && ' +
-      'adb shell "dd if=/tmp/gpt-tail-new.bin of=/dev/block/sda bs=4096 seek=15304699 count=5" && ' +
-      'adb shell sync && adb reboot recovery';
-    if (await runShell(script, "записываю карту разделов", "gptbuild")) markDone(4);
-  });
-  $("#btnRebootRecovery").addEventListener("click", () => runShell("adb reboot recovery", "перезагрузка в recovery", null));
-
-  $("#btnSu").addEventListener("click", async () => {
-    const script =
-      "cat > /tmp/su <<'SUEOF'\n#!/system/bin/sh\nif [ \"$1\" = \"-c\" ]; then shift; exec /system/bin/sh -c \"$*\"; fi\nexec /system/bin/sh\nSUEOF\n" +
-      'adb push /tmp/su /sbin/su && adb shell "chmod 755 /sbin/su; su -c id"';
-    if (await runShell(script, "готовлю телефон", null)) { flags.su = true; save(); applyGates(); }
-  });
-
-  $("#btnJson").addEventListener("click", () => {
-    const data = {
-      lun: +$("#djLun").value, partition: +$("#djPart").value,
-      first: +$("#djFirst").value, last: +$("#djLast").value,
-      type: $("#djType").value.trim(), unique: $("#djUnique").value.trim(), node: $("#djNode").value.trim(),
-    };
-    const script = "mkdir -p " + K() + "/firmware/davinci && cat > " + K() + "/firmware/davinci/darwin.json <<'JSONEOF'\n" +
-      JSON.stringify(data, null, 2) + "\nJSONEOF\ncat " + K() + "/firmware/davinci/darwin.json";
-    runShell(script, "сохраняю параметры раздела", null);
-  });
-
-  $("#btnPlan").addEventListener("click", async () => {
-    // darwin.json должен существовать до plan — сохраняем тихо перед проверкой
-    const data = {
-      lun: +$("#djLun").value, partition: +$("#djPart").value,
-      first: +$("#djFirst").value, last: +$("#djLast").value,
-      type: $("#djType").value.trim(), unique: $("#djUnique").value.trim(), node: $("#djNode").value.trim(),
-    };
-    const saveScript = "mkdir -p " + K() + "/firmware/davinci && cat > " + K() + "/firmware/davinci/darwin.json <<'JSONEOF'\n" +
-      JSON.stringify(data, null, 2) + "\nJSONEOF";
-    if (!DEMO) {
-      try { await T.core.invoke("run_shell", { script: saveScript }); } catch (e) { logLine("не удалось сохранить darwin.json: " + e, "ln-err"); return; }
+    let state = await pkgGptState();
+    logLine("GPT перед записью: " + state);
+    if (state === "stock") {
+      if (!await applyGptNew()) return;
+      if (!await ensureRecovery()) return;
+      state = await pkgGptState();
+      logLine("GPT после перезагрузки: " + state);
     }
-    if (await runShell("cd " + K() + " && python3 darwin/tools/darwin-write.py plan ../ios27/system27-full.apfs 0", "проверка перед записью", "plan")) {
-      flags.plan = true; save(); applyGates();
-      logLine("Проверка пройдена. Теперь можно записывать — кнопка ниже.", "ln-ok");
+    if (state === "unknown") {
+      logLine("GPT в неизвестном состоянии после перезагрузки — дальше не пишу. Пришли журнал/лог.", "ln-err");
+      openLogOnError();
+      return;
     }
-  });
 
-  $("#btnWrite").addEventListener("click", async () => {
-    const ok = await confirmAction("Записать iOS в раздел телефона?",
-      "Запись займёт около 5 минут — не отключай кабель. Скрипт сверит телефон до и после записи по контрольной сумме. Android при этом не страдает.");
-    if (!ok) return;
-    if (await runShell("cd " + K() + " && DARWIN_WRITE=yes python3 darwin/tools/darwin-write.py write ../ios27/system27-full.apfs 0", "записываю iOS в телефон", "write")) markDone(5);
-  });
+    if (!await verifyPhonePkg()) {
+      if (!allowFormat) {
+        logLine("Файлы в телефоне не читаются/не совпадают, автоматическая очистка запрещена галочкой.", "ln-err");
+        openLogOnError();
+        return;
+      }
+      logLine("После разметки файлы пакета в /data не читаются — очищаю userdata и заливаю заново.");
+      if (!await cleanupUserdata()) return;
+      if (!await ensureRecovery()) return;
+      if (!await pushPkgToData()) return;
+      if (!await verifyPhonePkg()) return;
+    }
 
-  $("#btnRun").addEventListener("click", async () => {
-    const secs = (document.querySelector('input[name="sess"]:checked') || {}).value || "900";
-    const args = [];
-    if ($("#runGpu").checked) args.push("gpu=1", "metal=1", "metal_procs=backboardd");
-    if ($("#runSound").checked) args.push("adsp=1", "sound=3");
-    if ($("#runTone").checked) args.push("audio_tone=1");
-    const script = "adb reboot bootloader; sleep 4; cd " + K() + " && RUN_SECS=" + secs + " scripts/davinci.sh run" + (args.length ? " " + args.join(" ") : "");
-    if (await runShell(script, "загружаю iOS 27", "run")) markDone(6);
+    if (!await flashBootSystem()) return;
+    flags.planFlash = false; save(); applyGates();
+    markDone(3);
+    logLine("Готово: iOS прошита с ПК. Дальше — Reboot System на шаге 5.", "ln-ok");
+  }
+  $("#btnFlash").addEventListener("click", flashAll);
+
+  // ---------- восстановление ----------
+  async function restoreBootSource() {
+    if (DEMO) return "pkg";
+    const hasPkgStock = /HAS_PKG_STOCK/.test(await cap(resolvePkgShell() + " && test -s $PKG/stock-boot.img && echo HAS_PKG_STOCK"));
+    return hasPkgStock ? "pkg" : "backup";
+  }
+  async function planRestore() {
+    if (busy) { logLine("подожди: предыдущее действие ещё выполняется", "ln-err"); return false; }
+    if (DEMO) {
+      flags.planRestore = true; save(); applyGates();
+      logLine("[demo] план восстановления готов: набор бэкапов и GPT проверены", "ln-ok");
+      return true;
+    }
+    if (!await ensureRecovery()) return false;
+    const set = restoreSet();
+    const out = await cap("SET=" + shPath(set) + "; test -d $SET && cd $SET && sha256sum -c sha256sums.txt && ls -lh");
+    logOut(out);
+    if (!/boot\.img: OK/.test(out) || /FAILED/.test(out)) {
+      logLine("Набор бэкапов не проходит проверку sha256sums.txt в " + set + ". Сначала снимите бэкапы разделов на шаге 2 или укажи другой набор.", "ln-err");
+      openLogOnError();
+      flags.planRestore = false; save(); applyGates();
+      return false;
+    }
+    const src = await restoreBootSource();
+    logLine("Стоковый boot для восстановления: " + (src === "pkg" ? "из PC-архива (stock-boot.img)" : "из бэкапа разделов"));
+    if ($("#chkRestoreGpt").checked) {
+      const state = await gptStateFor(set + "/gpt-head.bin", set + "/gpt-tail.bin", pkgDir() + "/gpt-head-new.bin", pkgDir() + "/gpt-tail-new.bin");
+      logLine("Текущая GPT для восстановления: " + state);
+      if (state === "unknown") {
+        logLine("Текущая GPT не совпадает ни со стоковой из бэкапа, ни с новой из пакета — восстановление GPT остановлено без записей.", "ln-err");
+        openLogOnError();
+        flags.planRestore = false; save(); applyGates();
+        return false;
+      }
+    }
+    flags.planRestore = true; save(); applyGates();
+    logLine("OK: план восстановления готов.", "ln-ok");
+    return true;
+  }
+  $("#btnPlanRestore").addEventListener("click", planRestore);
+
+  async function resolvePartOnPhone(name, slot) {
+    const cand = "/dev/block/bootdevice/by-name/" + name + slot;
+    const out = await cap("adb shell \"test -b " + cand + " && echo OK\"");
+    return /OK/.test(out) ? cand : "/dev/block/bootdevice/by-name/" + name;
+  }
+
+  async function restoreAll() {
+    if (busy) { logLine("подожди: предыдущее действие ещё выполняется", "ln-err"); return; }
+    const okConfirm = await confirmAction("Восстановить Android из бэкапов?",
+      "Будут записаны выбранные разделы и GPT. Если отмечено форматирование userdata — данные Android на внутренней памяти будут стёрты (восстанавливаются только отдельным OrangeFox Backup).");
+    if (!okConfirm) return;
+    if (DEMO) {
+      if (await runShell("true", "восстановление Android", "restore")) markDone(4);
+      return;
+    }
+    if (!flags.planRestore && !await planRestore()) return;
+    if (!await ensureRecovery()) return;
+
+    const set = restoreSet();
+    const slot = (await cap("adb shell getprop ro.boot.slot_suffix")).trim().split("\n").filter(Boolean).pop() || "";
+    const jobs = []; // {srcExpr, phoneTmp, partName, label}
+    if ($("#chkRestoreBoot").checked) {
+      const srcKind = await restoreBootSource();
+      jobs.push({
+        src: srcKind === "pkg" ? ("$PKG/stock-boot.img") : (shPath(set + "/boot.img")),
+        tmp: "/tmp/hackios-restore-boot.img",
+        part: await resolvePartOnPhone("boot", slot),
+        label: "boot",
+        needPkg: srcKind === "pkg"
+      });
+    }
+    if ($("#chkRestoreVbmeta").checked) {
+      for (const n of ["dtbo", "vbmeta", "vbmeta_system", "vendor_boot"]) {
+        const has = /HAS/.test(await cap("test -s " + shPath(set + "/" + n + ".img") + " && echo HAS"));
+        if (has) jobs.push({ src: shPath(set + "/" + n + ".img"), tmp: "/tmp/hackios-restore-" + n + ".img", part: await resolvePartOnPhone(n, slot), label: n });
+        else logLine("пропускаю " + n + ": в бэкапе нет");
+      }
+    }
+    if ($("#chkRestoreRecovery").checked) {
+      const has = /HAS/.test(await cap("test -s " + shPath(set + "/recovery.img") + " && echo HAS"));
+      if (!has) { logLine("recovery.img нет в бэкапе — восстановление остановлено.", "ln-err"); openLogOnError(); return; }
+      jobs.push({ src: shPath(set + "/recovery.img"), tmp: "/tmp/hackios-restore-recovery.img", part: await resolvePartOnPhone("recovery", slot), label: "recovery" });
+    }
+
+    let pushScript = jobs.length ? "" : "true";
+    if (jobs.some((j) => j.needPkg)) pushScript += (pushScript ? "; " : "") + resolvePkgShell();
+    for (const j of jobs) {
+      pushScript += (pushScript && !pushScript.endsWith("; ") ? "; " : "") + "adb push " + j.src + " " + j.tmp;
+    }
+    if (jobs.length && !await runShell(pushScript, "заливаю образы восстановления в телефон", "restore")) return;
+
+    for (const j of jobs) {
+      const phoneCmd = "dd if=" + j.tmp + " of=" + j.part + " bs=4M && sync && echo RESTORED_" + j.label.toUpperCase();
+      if (!await runShell("adb shell " + sq(phoneCmd), "восстанавливаю раздел " + j.label, "restore")) return;
+    }
+
+    if ($("#chkRestoreGpt").checked) {
+      const state = await gptStateFor(set + "/gpt-head.bin", set + "/gpt-tail.bin", pkgDir() + "/gpt-head-new.bin", pkgDir() + "/gpt-tail-new.bin");
+      if (state === "stock") {
+        logLine("GPT уже стоковая — пропускаю.");
+      } else if (state === "new" || state === "unknown") {
+        if (state === "unknown") logLine("ВНИМАНИЕ: текущая GPT не совпала с эталонами, возвращаю стоковую из бэкапа по подтверждению.");
+        const phoneCmd = "umount /data 2>/dev/null; umount /sdcard 2>/dev/null; dd if=/tmp/hackios-gpt-head.bin of=/dev/block/sda bs=4096 count=6 && dd if=/tmp/hackios-gpt-tail.bin of=/dev/block/sda bs=4096 seek=15304699 count=5 && sync && echo GPT_RESTORED";
+        const script = "adb push " + shPath(set + "/gpt-head.bin") + " /tmp/hackios-gpt-head.bin && adb push " + shPath(set + "/gpt-tail.bin") + " /tmp/hackios-gpt-tail.bin && adb shell " + sq(phoneCmd) + " && adb reboot recovery; " + waitRecoveryShell();
+        if (!await runShell(script, "возвращаю стоковую GPT", "restore")) return;
+        if (!await ensureRecovery()) return;
+      }
+    }
+
+    if ($("#chkRestoreFormat").checked) {
+      const phoneCmd = "umount /sdcard 2>/dev/null; umount /data 2>/dev/null; dmsetup remove dm-5 2>/dev/null; dmctl delete dm-5 2>/dev/null; rm -rf /metadata/vold/metadata_encryption/* 2>/dev/null; /system/bin/make_f2fs /dev/block/sda32 && mkdir -p /data/media/0 && mount -t f2fs /dev/block/sda32 /data && df -h /data";
+      if (!await runShell("adb shell " + sq(phoneCmd), "форматирую userdata на полный размер", "restore")) return;
+    } else {
+      logLine("Форматирование userdata пропущено галочкой: Android может загрузиться с файловой системой меньшего размера, чем раздел.");
+    }
+
+    flags.planRestore = false; save(); applyGates();
+    markDone(4);
+    logLine("Готово: Android восстановлен из бэкапов. Дальше — Reboot System на шаге 5.", "ln-ok");
+  }
+  $("#btnRestore").addEventListener("click", restoreAll);
+
+  // ---------- финиш ----------
+  $("#btnState").addEventListener("click", async () => {
+    if (DEMO) { await runShell("true", "проверка состояния", "state"); return; }
+    const out = await cap("adb shell \"cat /proc/partitions | grep -E 'sda32|sda33'; ls -l /dev/block/bootdevice/by-name/darwin 2>/dev/null; df -h /data 2>/dev/null; mount | grep ' /data '\"");
+    logOut(out);
+    if (!out.trim()) logLine("Телефон не отвечает по adb. Он должен быть в OrangeFox с включённой отладкой.", "ln-err");
   });
-  $("#btnStop").addEventListener("click", () => {
-    const script = "cd " + K() + " && ./bench stop";
-    if (DEMO) { logLine("$ " + script, "ln-cmd"); logLine("[demo] сессия остановлена, телефон возвращается в Android", "ln-ok"); return; }
-    logLine("$ " + script, "ln-cmd");
-    T.core.invoke("run_shell", { script }).then((c) => logLine(c === 0 ? "сессия остановлена, телефон возвращается в Android" : "bench stop: код " + c, c === 0 ? "ln-ok" : "ln-err"))
-      .catch((e) => logLine("ошибка: " + e, "ln-err"));
+  $("#btnRebootSystem").addEventListener("click", async () => {
+    if (DEMO) { logLine("[demo] телефон перезагружается в систему", "ln-ok"); return; }
+    runShell("adb reboot || fastboot reboot", "перезагрузка в систему", null);
+  });
+  $("#btnRebootRecovery2").addEventListener("click", async () => {
+    if (DEMO) { logLine("[demo] телефон перезагружается в recovery", "ln-ok"); return; }
+    runShell("adb reboot recovery; " + waitRecoveryShell(), "перезагрузка в recovery", null);
   });
 
   // ---------- boot ----------
   initPlatform();
   initWindowsWsl();
-  logLine(DEMO ? "Это демо в браузере: кнопки показывают, как всё будет работать." : "mi9t-hackios: готово. Идём по шагам сверху вниз.", "ln-ok");
+  logLine(DEMO ? "Это демо в браузере: кнопки показывают, как всё будет работать." : "mi9t-hackios: прошивка готового PC-архива и восстановление из бэкапов. Идём по шагам сверху вниз.", "ln-ok");
   gotoStep(1);
   applyGates();
   refreshSegments();
