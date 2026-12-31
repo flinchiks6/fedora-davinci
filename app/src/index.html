@@ -1091,7 +1091,9 @@ details.adv summary::-webkit-details-marker { display: none; }
     }
     if (!await ensureRecovery()) return false;
     const set = restoreSet();
-    const out = await cap("SET=" + shPath(set) + "; test -d $SET && cd $SET && sha256sum -c sha256sums.txt && ls -lh");
+    // LC_ALL=C: проверка ниже ищет в выводе sha256sum английские "OK"/"FAILED";
+    // на русской локали coreutils пишет "ЦЕЛ" — и валидный набор ложно отвергался.
+    const out = await cap("SET=" + shPath(set) + "; test -d $SET && cd $SET && LC_ALL=C sha256sum -c sha256sums.txt && ls -lh");
     logOut(out);
     if (!/boot\.img: OK/.test(out) || /FAILED/.test(out)) {
       logLine("Набор бэкапов не проходит проверку sha256sums.txt в " + set + ". Сначала снимите бэкапы разделов во вкладке «Архив и бэкапы» или укажи другой набор.", "ln-err");
