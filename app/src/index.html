@@ -214,6 +214,37 @@ details.adv summary::-webkit-details-marker { display: none; }
   .chain .btn { width: 100%; }
 }
 
+
+/* Desktop polish: compact monochrome workspace; behavior and DOM remain unchanged. */
+:root{--bg:#08090b;--panel:#101216;--panel-2:#15181e;--line:rgba(255,255,255,.075);--line-2:rgba(255,255,255,.14);--txt:#f2f3f5;--mut:#969ba5;--mut-2:#666d79;--radius:18px}
+html,body{min-height:100%}
+body{background:radial-gradient(900px 500px at 78% -18%,rgba(255,255,255,.055),transparent 62%),linear-gradient(145deg,#090a0d 0%,#08090b 58%,#0b0d11 100%)}
+.topbar{position:sticky;top:0;z-index:20;flex-basis:64px;padding:0 26px;background:rgba(8,9,11,.88);backdrop-filter:blur(18px);border-bottom-color:rgba(255,255,255,.07)}
+.logo{width:28px;height:28px}.brand-name{font-size:14px;letter-spacing:.015em}
+.mode-tabs{position:fixed;z-index:15;left:0;top:64px;bottom:0;width:224px;max-width:none;margin:0;padding:24px 14px;display:flex;flex-direction:column;flex-wrap:nowrap;gap:7px;border-right:1px solid var(--line);background:rgba(10,11,14,.82)}
+.mode-tab{width:100%;min-height:44px;padding:10px 13px;display:flex;align-items:center;text-align:left;border-radius:11px;border-color:transparent;background:transparent;color:#858b96;font-size:13px;font-weight:560;transition:background .18s ease,color .18s ease,border-color .18s ease}
+.mode-tab:hover{background:rgba(255,255,255,.045);color:#f4f5f7;border-color:transparent}
+.mode-tab.on{color:#f7f8fa;background:rgba(255,255,255,.085);border-color:rgba(255,255,255,.09);box-shadow:inset 2px 0 0 #e7e9ed}
+.mode-tab.done{color:#c4c8cf}.mode-tab.done.on{color:#f7f8fa}
+.wizard{width:calc(100% - 264px);max-width:1120px;margin:0 auto 0 224px;padding:34px 40px 48px}
+.card{padding:clamp(26px,3.2vw,42px);border-radius:20px;border-color:rgba(255,255,255,.085);background:linear-gradient(145deg,rgba(22,24,29,.97),rgba(14,16,20,.98));box-shadow:0 18px 60px rgba(0,0,0,.18)}
+.kicker{color:#777e89;letter-spacing:.16em;font-size:10.5px}.card h1{font-size:clamp(28px,3vw,38px);letter-spacing:-.035em}
+.lead{max-width:760px;color:#a4a9b2;font-size:15px;line-height:1.72}
+.checklist,.st-row,.choice-card,.chain li,.logbox{border-color:rgba(255,255,255,.075);background:rgba(8,9,12,.42)}
+.checklist{border-radius:13px}.checklist li{background:transparent;padding-top:13px;padding-bottom:13px}
+.st-row{border-radius:12px;padding:13px 15px}.st-dot.on{background:#dce1e8;box-shadow:0 0 10px rgba(220,225,232,.55)}
+.btn{min-height:42px;border-radius:11px;font-size:13.5px;transition:transform .16s ease,background .16s ease,border-color .16s ease,opacity .16s ease}
+.btn:not(:disabled):hover{transform:translateY(-1px)}
+.btn:focus-visible,.mode-tab:focus-visible,.mini-btn:focus-visible{outline:2px solid rgba(235,238,243,.75);outline-offset:3px}
+.btn-ghost,.btn-next{border-color:rgba(255,255,255,.16)}.btn-ghost:hover,.btn-next:hover{background:rgba(255,255,255,.07)}
+.field{max-width:720px}.field input{min-height:44px;border-radius:10px;background:#0c0e12;border-color:rgba(255,255,255,.09);font-size:13px}
+.field input:focus{border-color:rgba(255,255,255,.36);box-shadow:0 0 0 3px rgba(255,255,255,.035)}
+.warn-box{border-color:rgba(255,255,255,.15);background:rgba(255,255,255,.035)}
+.logbox{background:#0a0c0f}.modal{background:#15181e;border-color:rgba(255,255,255,.13);box-shadow:0 24px 90px rgba(0,0,0,.5)}
+@media(max-width:900px){.mode-tabs{position:static;width:100%;flex-direction:row;flex-wrap:wrap;padding:12px 18px 0;border-right:0;border-bottom:1px solid var(--line);background:transparent}.mode-tab{width:auto;min-height:38px}.wizard{width:100%;max-width:820px;margin:0 auto;padding:22px 18px 36px}}
+@media(max-width:560px){.topbar{padding:0 14px}.topbar-right{gap:5px}.conn{padding:4px 8px}.wizard{padding:16px 12px 28px}.card{padding:22px 17px}.mode-tabs{padding-inline:12px;gap:5px}.mode-tab{font-size:12px;padding:8px 10px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
 </style>
 </head>
 <body>
