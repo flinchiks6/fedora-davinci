@@ -1,0 +1,86 @@
+name: Desktop builds (Windows + Linux x64)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/desktop-build.yml"
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/desktop-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            bundles: msi,nsis
+            artifact: mi9t-hackios-windows-x64
+          - name: Linux x64
+            os: ubuntu-22.04
+            bundles: deb,appimage
+            artifact: mi9t-hackios-linux-x64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri -> target
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential curl file wget \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev patchelf
+
+      - name: Install Tauri CLI
+        run: cargo install tauri-cli --version "^2" --locked
+
+      - name: Build Windows installers
+        if: runner.os == 'Windows'
+        run: cargo tauri build --target x86_64-pc-windows-msvc --bundles ${{ matrix.bundles }}
+
+      - name: Build Linux packages
+        if: runner.os == 'Linux'
+        run: cargo tauri build --target x86_64-unknown-linux-gnu --bundles ${{ matrix.bundles }}
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            app/src-tauri/target/x86_64-*/release/bundle/msi/*.msi
+            app/src-tauri/target/x86_64-*/release/bundle/nsis/*.exe
+            app/src-tauri/target/x86_64-*/release/bundle/deb/*.deb
+            app/src-tauri/target/x86_64-*/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 14
